@@ -2566,7 +2566,8 @@ mod tests {
         // Radial: two copies about Y paint the point half a turn round.
         rig.run(&doc, &[PaintOp::Reset(SIZE)]);
         let mut stamp = dab(SIZE as f32 / 2.0, 20.0, 1.0, [0.0, 1.0, 0.0, 0.0]);
-        stamp.shape[3] = 22.0;
+        crate::radial_stamp(&mut stamp, 2, 0, ([-1.0; 3], [1.0; 3]));
+        assert_eq!(stamp.shape[3], 22.0);
         rig.run(&doc, &[PaintOp::BeginStroke { layer, target: Target::Content }, PaintOp::Stamps { layer, target: Target::Content, stamps: vec![stamp] }]);
         let metal = rig.metal();
         let turned = Vec3::new(-front.x, front.y, -front.z);

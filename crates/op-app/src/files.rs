@@ -63,6 +63,10 @@ pub fn display_path() -> PathBuf {
     data_dir().join("display.json")
 }
 
+pub fn shortcuts_path() -> PathBuf {
+    data_dir().join("shortcuts.json")
+}
+
 pub fn export_settings_path() -> PathBuf {
     data_dir().join("export.json")
 }

@@ -5,6 +5,7 @@ mod composite;
 mod decal;
 mod control;
 mod history;
+mod keys;
 mod envmap;
 mod export_ui;
 mod files;
@@ -39,6 +40,7 @@ use op_export::{ExportContext, ExportOutcome, ExportPreset, TextureSetData};
 use op_mesh::Mesh;
 use op_project::Project;
 use paint::{PaintOp, Stamp, Target, DEFAULT_TEXTURE_SIZE, MAX_STAMPS};
+use keys::Action;
 use std::collections::HashSet;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -470,6 +472,17 @@ fn builtin_kinds() -> [GeneratorKind; 6] {
     [GeneratorKind::EdgeWear, GeneratorKind::CreviceDirt, GeneratorKind::TopDust, GeneratorKind::HeightGradient, GeneratorKind::Noise, GeneratorKind::ColorSelect]
 }
 
+/// Make `s` paint `copies` turned round the middle of the model, about axis 1..3 (0 means Y). The
+/// stamp shader reads `shape.w` as 10 * copies + axis and `opacity.zw` as the centre.
+fn radial_stamp(s: &mut Stamp, copies: u32, axis: u32, (lo, hi): ([f32; 3], [f32; 3])) {
+    let axis = if axis == 0 { 2 } else { axis };
+    let mid = [0, 1, 2].map(|i| (lo[i] + hi[i]) * 0.5);
+    // The centre on the two other axes, in the order the shader rotates them.
+    let (u, v) = (axis as usize % 3, (axis as usize + 1) % 3);
+    s.shape[3] = (10 * copies.min(32) + axis) as f32;
+    [s.opacity[2], s.opacity[3]] = [mid[u], mid[v]];
+}
+
 struct BakeJob {
     /// The texture set being baked.
     set: usize,
@@ -682,6 +695,11 @@ struct App {
     display_saved: Option<DisplaySettings>,
     layout_check: Instant,
     show_shortcuts: bool,
+    bindings: keys::Bindings,
+    /// The action the shortcuts window is waiting for a new key for.
+    rebinding: Option<Action>,
+    /// The "frame" key went down this frame (the UV view frames itself too when hovered).
+    frame_asked: bool,
     /// The window offering new / open / recent projects at launch.
     start_window: bool,
     show_start_pref: bool,
@@ -922,6 +940,9 @@ impl App {
             layout_json: String::new(),
             layout_check: Instant::now(),
             show_shortcuts: false,
+            bindings: keys::Bindings::from_json(&std::fs::read_to_string(files::shortcuts_path()).unwrap_or_default()),
+            rebinding: None,
+            frame_asked: false,
             start_window: initial_is_none && display.show_start,
             show_start_pref: display.show_start,
             texture_import: None,
@@ -1904,28 +1925,19 @@ impl App {
         }
     }
 
-    fn make_stamp(&self, px: [f32; 2], ppp: f32, target: Target, dir: [f32; 2]) -> Stamp {
-        let mut s = self.mirrored_stamp(px, ppp, target, dir);
+    fn make_stamp_raw(&self, brush: [f32; 4], target: Target, dir: [f32; 2]) -> Stamp {
+        let mut s = self.mirrored_stamp(brush, target, dir);
         // As in mirroring: smudge and clone read from a point on screen, which a copy would get wrong.
         if self.radial > 1 && !matches!(self.tool, Tool::Smudge | Tool::Clone) {
-            let axis = if self.symmetry == 0 { 2 } else { self.symmetry };
             let (lo, hi) = self.mesh.bounds();
-            let mid = [0, 1, 2].map(|i| (lo[i] + hi[i]) * 0.5);
-            // The centre on the two other axes, in the order the shader rotates them.
-            let (u, v) = (axis as usize % 3, (axis as usize + 1) % 3);
-            s.shape[3] = (10 * self.radial.min(32) + axis) as f32;
-            [s.opacity[2], s.opacity[3]] = [mid[u], mid[v]];
+            radial_stamp(&mut s, self.radial, self.symmetry, (lo.into(), hi.into()));
         }
         s
     }
 
-    fn mirrored_stamp(&self, px: [f32; 2], ppp: f32, target: Target, dir: [f32; 2]) -> Stamp {
-        self.make_stamp_raw([px[0], px[1], self.brush.radius_pts * ppp, self.brush.hardness], target, dir)
-    }
-
     /// A stamp with the current tool and channels at an explicit `brush` (position, radius, hardness),
     /// with the brush's shape, rotation and jitter applied. `dir` is the stroke direction.
-    fn make_stamp_raw(&self, mut brush: [f32; 4], target: Target, dir: [f32; 2]) -> Stamp {
+    fn mirrored_stamp(&self, mut brush: [f32; 4], target: Target, dir: [f32; 2]) -> Stamp {
         let b = &self.brush;
         let rnd = || next_random(&self.rng) * 2.0 - 1.0;
         let mut angle = b.angle.to_radians();
@@ -2638,49 +2650,7 @@ impl App {
                 self.start_window = false;
             }
         }
-        if self.show_shortcuts {
-            let mut open = true;
-            egui::Window::new("Keyboard shortcuts").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-                egui::Grid::new("shortcut_grid").num_columns(2).spacing([24.0, 4.0]).show(ui, |ui| {
-                    for (keys, what) in [
-                        ("Ctrl+N / Ctrl+O / Ctrl+S", "new / open / save"),
-                        ("Ctrl+Shift+S / Ctrl+E", "save as / export textures"),
-                        ("Tab", "hide or show all panels"),
-                        ("F1 / F3 / F4", "3D and 2D views / 3D only / show the 2D view"),
-                        ("Shift + click", "paint a straight line from the last stroke"),
-                        ("Ctrl+Z / Ctrl+Y", "undo / redo"),
-                        ("Ctrl+D / Ctrl+G", "duplicate / group the selected layer"),
-                        ("Delete / F2", "delete / rename the selected layer"),
-                        ("Ctrl+PageUp / PageDown", "previous / next texture set"),
-                        ("Ctrl + click", "pick the texture set under the cursor"),
-                        ("H / Shift+H", "hide or show the active material / show all"),
-                        ("P / E  or  1 / 2", "paint / erase"),
-                        ("S / K / J / G  or  3 / 4 / 5 / 6", "smudge / clone / projection / fill"),
-                        ("7", "hide parts of the model"),
-                        ("8", "geometry mask: show the layer only on the parts you click"),
-                        ("Y / U", "quick mask on or off / edit it"),
-                        ("Ctrl + click (clone)", "set the clone source"),
-                        ("I / Shift+I", "pick the colour / every channel under the cursor"),
-                        ("L", "toggle symmetry"),
-                        ("W", "show or hide the mesh edges"),
-                        ("F12", "save the 3D view as a PNG"),
-                        ("\\", "show the selected layer's mask on the model"),
-                        ("C", "cycle base color / roughness / metallic / emissive / opacity views"),
-                        ("[  ]", "smaller / larger brush"),
-                        ("F", "frame the model"),
-                        ("Alt + left drag", "orbit"),
-                        ("Middle drag", "pan"),
-                        ("Alt + right drag, scroll", "zoom"),
-                        ("Ctrl + right drag", "brush size and hardness"),
-                    ] {
-                        ui.label(egui::RichText::new(keys).strong());
-                        ui.label(what);
-                        ui.end_row();
-                    }
-                });
-            });
-            self.show_shortcuts = open;
-        }
+        self.shortcuts_window(ctx);
         if let Some(mut d) = self.dialog.take() {
             let mut keep = true;
             let mut accepted = false;
@@ -2843,29 +2813,9 @@ impl App {
     }
 
     fn handle_shortcuts(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        use egui::{Key, Modifiers};
-        let (undo, redo, save, save_as, export, new, open, quit, dup, group, next_set, prev_set) = ui.input_mut(|i| {
-            let redo = i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z) || i.consume_key(Modifiers::COMMAND, Key::Y);
-            let undo = i.consume_key(Modifiers::COMMAND, Key::Z);
-            let save_as = i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
-            let save = i.consume_key(Modifiers::COMMAND, Key::S);
-            let export = i.consume_key(Modifiers::COMMAND, Key::E);
-            let new = i.consume_key(Modifiers::COMMAND, Key::N);
-            let open = i.consume_key(Modifiers::COMMAND, Key::O);
-            let quit = i.consume_key(Modifiers::COMMAND, Key::Q);
-            let dup = i.consume_key(Modifiers::COMMAND, Key::D);
-            let group = i.consume_key(Modifiers::COMMAND, Key::G);
-            let next_set = i.consume_key(Modifiers::COMMAND, Key::PageDown);
-            let prev_set = i.consume_key(Modifiers::COMMAND, Key::PageUp);
-            (undo, redo, save, save_as, export, new, open, quit, dup, group, next_set, prev_set)
-        });
-        if dup {
-            self.layer_command(layers::LayerCmd::Duplicate);
-        }
-        if group {
-            self.layer_command(layers::LayerCmd::Group);
-        }
-        if !ctx.egui_wants_keyboard_input() {
+        self.frame_asked = false;
+        let typing = ctx.egui_wants_keyboard_input();
+        if !typing {
             let (copy, paste) = ui.input(|i| {
                 (i.events.iter().any(|e| matches!(e, egui::Event::Copy)), i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))))
             });
@@ -2876,162 +2826,100 @@ impl App {
                 self.paste_layers();
             }
         }
-        let sets = self.set_ranges_len();
-        if next_set && sets > 1 {
-            self.switch_set((self.active + 1) % sets);
-        }
-        if prev_set && sets > 1 {
-            self.switch_set((self.active + sets - 1) % sets);
-        }
-        if undo {
-            self.do_undo();
-        }
-        if redo {
-            self.do_redo();
-        }
-        if save {
-            match self.project_path.clone() {
-                Some(p) => self.todo.push(Todo::Save(p)),
-                None => self.dialog = Some(PathDialog { save: true, path: self.default_save_path() }),
-            }
-        }
-        if save_as {
-            self.dialog = Some(PathDialog { save: true, path: self.default_save_path() });
-        }
-        if export {
-            if self.export.dir.is_empty() {
-                self.export.dir = self.default_export_dir().display().to_string();
-            }
-            self.export.open = true;
-        }
-        if new {
-            self.request(Pending::New, ctx);
-        }
-        if open {
-            let start = self.project_path.clone().map(|p| p.display().to_string()).unwrap_or_default();
-            self.dialog = Some(PathDialog { save: false, path: start });
-        }
-        if quit {
-            self.request(Pending::Quit, ctx);
-        }
-
-        // Single-key shortcuts must not fire while a text field has focus.
-        if ctx.egui_wants_keyboard_input() {
+        // While the shortcuts window waits for a key, that key is for it alone.
+        if self.rebinding.is_some() {
             return;
         }
-        let (hide, show_all) = ui.input(|i| (i.key_pressed(Key::H) && !i.modifiers.any(), i.key_pressed(Key::H) && i.modifiers.shift && !i.modifiers.command));
-        if show_all {
-            self.show_all_sets();
-        } else if hide && self.set_ranges_len() > 1 {
-            self.toggle_set_visible(self.active);
+        // The keys are consumed, so for example Tab does not also move focus around the menu bar.
+        for action in ui.input_mut(|i| self.bindings.pressed(i, typing)) {
+            self.run_action(action, ctx);
         }
-        // Tab is consumed so egui does not also move keyboard focus around the menu bar.
-        let tab = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Tab));
-        let (f1, f3, f4) = ui.input(|i| {
-            let plain = !i.modifiers.any();
-            (i.key_pressed(Key::F1) && plain, i.key_pressed(Key::F3) && plain, i.key_pressed(Key::F4) && plain)
-        });
-        if tab {
-            self.toggle_panels();
-        }
-        if f1 || f3 || f4 {
-            if let Some(mut dock) = self.dock.take() {
-                // F1: 3D and 2D together. F3: the 3D view alone. F4: bring the 2D view to the front.
-                if f3 {
-                    dock::close(&mut dock, Tab::Uv2d);
-                } else {
-                    dock::open(&mut dock, Tab::Uv2d);
-                }
-                self.dock = Some(dock);
+    }
+
+    fn run_action(&mut self, action: Action, ctx: &egui::Context) {
+        let sets = self.set_ranges_len();
+        match action {
+            Action::Undo => self.do_undo(),
+            Action::Redo => self.do_redo(),
+            Action::New => self.request(Pending::New, ctx),
+            Action::Open => {
+                let start = self.project_path.clone().map(|p| p.display().to_string()).unwrap_or_default();
+                self.dialog = Some(PathDialog { save: false, path: start });
             }
-        }
-        let (delete, rename) = ui.input(|i| (i.key_pressed(Key::Delete), i.key_pressed(Key::F2)));
-        if delete {
-            self.layer_command(layers::LayerCmd::Delete);
-        }
-        if rename {
-            self.layer_command(layers::LayerCmd::Rename);
-        }
-        if ui.input(|i| i.key_pressed(Key::C) && !i.modifiers.any()) {
-            // C steps through the painted channels and back to the lit view.
-            let next = match self.view {
-                View::Shaded => View::Channel(0),
-                View::Channel(n) if n < 4 => View::Channel(n + 1),
-                _ => View::Shaded,
-            };
-            self.set_view(next);
-            self.status = format!("Viewport: {}", crate::ui::viewport::view_label(next));
-        }
-        if ui.input(|i| i.key_pressed(Key::Backslash) && !i.modifiers.any()) {
-            self.mask_view = !self.mask_view;
-            self.status = if self.mask_view { "Showing the selected layer's mask on the model (\\ to go back).".into() } else { String::new() };
-        }
-        if ui.input(|i| i.key_pressed(Key::F10)) {
-            self.start_render();
-        }
-        if ui.input(|i| i.key_pressed(Key::F12)) {
-            self.save_viewport_image();
-        }
-        if ui.input(|i| i.key_pressed(Key::Y) && !i.modifiers.any()) {
-            self.quick_on = !self.quick_on;
-            self.quick_edit = self.quick_on;
-            self.status = if self.quick_on { "Quick mask on: paint to protect areas (the eraser frees them). Y leaves it, U toggles editing.".into() } else { "Quick mask off.".into() };
-        }
-        if ui.input(|i| i.key_pressed(Key::U) && !i.modifiers.any()) && self.quick_on {
-            self.quick_edit = !self.quick_edit;
-        }
-        if ui.input(|i| i.key_pressed(Key::W) && !i.modifiers.any()) {
-            self.show_wireframe = !self.show_wireframe;
-        }
-        if ui.input(|i| i.key_pressed(Key::L) && !i.modifiers.any()) {
-            self.symmetry = if self.symmetry == 0 { 1 } else { 0 };
-            self.status = if self.symmetry == 0 { "Symmetry off".into() } else { "Symmetry on: strokes are mirrored across X".into() };
-        }
-        let (smaller, larger, paint, erase, smudge, clone, project, fill, frame) = ui.input(|i| {
-            (
-                i.key_pressed(Key::OpenBracket),
-                i.key_pressed(Key::CloseBracket),
-                i.key_pressed(Key::P) || i.key_pressed(Key::Num1),
-                i.key_pressed(Key::E) || i.key_pressed(Key::Num2),
-                i.key_pressed(Key::S) && !i.modifiers.any() || i.key_pressed(Key::Num3),
-                i.key_pressed(Key::K) && !i.modifiers.any() || i.key_pressed(Key::Num4),
-                i.key_pressed(Key::J) && !i.modifiers.any() || i.key_pressed(Key::Num5),
-                i.key_pressed(Key::G) && !i.modifiers.any() || i.key_pressed(Key::Num6),
-                i.key_pressed(Key::F) && !i.modifiers.any(),
-            )
-        });
-        if smaller {
-            self.brush.radius_pts = (self.brush.radius_pts * 0.85).max(2.0);
-        }
-        if larger {
-            self.brush.radius_pts = (self.brush.radius_pts / 0.85).min(300.0);
-        }
-        if paint {
-            self.tool = Tool::Paint;
-        }
-        if erase {
-            self.tool = Tool::Erase;
-        }
-        if smudge {
-            self.tool = Tool::Smudge;
-        }
-        if clone {
-            self.tool = Tool::Clone;
-        }
-        if project {
-            self.tool = Tool::Project;
-        }
-        if fill {
-            self.tool = Tool::Fill;
-        }
-        if ui.input(|i| i.key_pressed(Key::Num7)) {
-            self.tool = Tool::Hide;
-        }
-        if ui.input(|i| i.key_pressed(Key::Num8)) {
-            self.use_geometry_mask();
-        }
-        if frame {
-            self.frame_model();
+            Action::Save => match self.project_path.clone() {
+                Some(p) => self.todo.push(Todo::Save(p)),
+                None => self.dialog = Some(PathDialog { save: true, path: self.default_save_path() }),
+            },
+            Action::SaveAs => self.dialog = Some(PathDialog { save: true, path: self.default_save_path() }),
+            Action::Export => {
+                if self.export.dir.is_empty() {
+                    self.export.dir = self.default_export_dir().display().to_string();
+                }
+                self.export.open = true;
+            }
+            Action::Quit => self.request(Pending::Quit, ctx),
+            Action::Duplicate => self.layer_command(layers::LayerCmd::Duplicate),
+            Action::Group => self.layer_command(layers::LayerCmd::Group),
+            Action::Delete => self.layer_command(layers::LayerCmd::Delete),
+            Action::Rename => self.layer_command(layers::LayerCmd::Rename),
+            Action::NextSet if sets > 1 => self.switch_set((self.active + 1) % sets),
+            Action::PrevSet if sets > 1 => self.switch_set((self.active + sets - 1) % sets),
+            Action::HideSet if sets > 1 => self.toggle_set_visible(self.active),
+            Action::NextSet | Action::PrevSet | Action::HideSet => {}
+            Action::ShowAll => self.show_all_sets(),
+            Action::Panels => self.toggle_panels(),
+            Action::ViewBoth | Action::View3d | Action::View2d => {
+                if let Some(mut dock) = self.dock.take() {
+                    if action == Action::View3d {
+                        dock::close(&mut dock, Tab::Uv2d);
+                    } else {
+                        dock::open(&mut dock, Tab::Uv2d);
+                    }
+                    self.dock = Some(dock);
+                }
+            }
+            Action::Paint => self.tool = Tool::Paint,
+            Action::Erase => self.tool = Tool::Erase,
+            Action::Smudge => self.tool = Tool::Smudge,
+            Action::Clone => self.tool = Tool::Clone,
+            Action::Project => self.tool = Tool::Project,
+            Action::Fill => self.tool = Tool::Fill,
+            Action::HideTool => self.tool = Tool::Hide,
+            Action::GeometryMask => self.use_geometry_mask(),
+            Action::Smaller => self.brush.radius_pts = (self.brush.radius_pts * 0.85).max(2.0),
+            Action::Larger => self.brush.radius_pts = (self.brush.radius_pts / 0.85).min(300.0),
+            Action::Symmetry => {
+                self.symmetry = if self.symmetry == 0 { 1 } else { 0 };
+                self.status = if self.symmetry == 0 { "Symmetry off".into() } else { "Symmetry on: strokes are mirrored across X".into() };
+            }
+            Action::QuickMask => {
+                self.quick_on = !self.quick_on;
+                self.quick_edit = self.quick_on;
+                self.status = if self.quick_on { "Quick mask on: paint to protect areas (the eraser frees them). Press its key again to leave.".into() } else { "Quick mask off.".into() };
+            }
+            Action::QuickEdit if self.quick_on => self.quick_edit = !self.quick_edit,
+            Action::QuickEdit => {}
+            Action::CycleView => {
+                // Steps through the painted channels and back to the lit view.
+                let next = match self.view {
+                    View::Shaded => View::Channel(0),
+                    View::Channel(n) if n < 4 => View::Channel(n + 1),
+                    _ => View::Shaded,
+                };
+                self.set_view(next);
+                self.status = format!("Viewport: {}", crate::ui::viewport::view_label(next));
+            }
+            Action::MaskView => {
+                self.mask_view = !self.mask_view;
+                self.status = if self.mask_view { "Showing the selected layer's mask on the model (press the key again to go back).".into() } else { String::new() };
+            }
+            Action::Wireframe => self.show_wireframe = !self.show_wireframe,
+            Action::Frame => {
+                self.frame_asked = true;
+                self.frame_model();
+            }
+            Action::Render => self.start_render(),
+            Action::SaveImage => self.save_viewport_image(),
         }
     }
 }

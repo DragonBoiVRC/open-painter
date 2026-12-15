@@ -26,7 +26,7 @@ impl App {
             if scroll != 0.0 {
                 cam.zoom_at(from_center(pos), (scroll * 0.0015).exp());
             }
-            if ui.input(|i| i.key_pressed(egui::Key::F)) && !ui.ctx().egui_wants_keyboard_input() {
+            if self.frame_asked {
                 cam = UvCamera::fit(size);
             }
         }
