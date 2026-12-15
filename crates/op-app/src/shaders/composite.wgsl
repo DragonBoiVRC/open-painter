@@ -100,6 +100,16 @@ fn set_sat(c: vec3<f32>, s: f32) -> vec3<f32> {
     return vec3<f32>(0.0);
 }
 
+fn dodge(cb: vec3<f32>, cs: vec3<f32>) -> vec3<f32> {
+    let v = min(cb / max(1.0 - cs, vec3<f32>(1e-6)), vec3<f32>(1.0));
+    return select(select(v, vec3<f32>(1.0), cs >= vec3<f32>(1.0)), vec3<f32>(0.0), cb <= vec3<f32>(0.0));
+}
+
+fn burn(cb: vec3<f32>, cs: vec3<f32>) -> vec3<f32> {
+    let v = vec3<f32>(1.0) - min((vec3<f32>(1.0) - cb) / max(cs, vec3<f32>(1e-6)), vec3<f32>(1.0));
+    return select(select(v, vec3<f32>(0.0), cs <= vec3<f32>(0.0)), vec3<f32>(1.0), cb >= vec3<f32>(1.0));
+}
+
 fn blend_mode(cb: vec3<f32>, cs: vec3<f32>, mode: u32) -> vec3<f32> {
     switch mode {
         case 1u: { return cb * cs; }
@@ -122,14 +132,8 @@ fn blend_mode(cb: vec3<f32>, cs: vec3<f32>, mode: u32) -> vec3<f32> {
             let light = cb + (2.0 * cs - 1.0) - cb * (2.0 * cs - 1.0);
             return select(light, 2.0 * cb * cs, cs <= vec3<f32>(0.5));
         }
-        case 11u: {
-            let v = min(cb / max(1.0 - cs, vec3<f32>(1e-6)), vec3<f32>(1.0));
-            return select(select(v, vec3<f32>(1.0), cs >= vec3<f32>(1.0)), vec3<f32>(0.0), cb <= vec3<f32>(0.0));
-        }
-        case 12u: {
-            let v = vec3<f32>(1.0) - min((vec3<f32>(1.0) - cb) / max(cs, vec3<f32>(1e-6)), vec3<f32>(1.0));
-            return select(select(v, vec3<f32>(0.0), cs <= vec3<f32>(0.0)), vec3<f32>(1.0), cb >= vec3<f32>(1.0));
-        }
+        case 11u: { return dodge(cb, cs); }
+        case 12u: { return burn(cb, cs); }
         case 13u: { return max(cb + cs - vec3<f32>(1.0), vec3<f32>(0.0)); }
         case 14u: { return cb + cs - 2.0 * cb * cs; }
         case 15u: {
@@ -139,6 +143,19 @@ fn blend_mode(cb: vec3<f32>, cs: vec3<f32>, mode: u32) -> vec3<f32> {
         case 17u: { return set_lum(set_sat(cb, sat(cs)), lum(cb)); }
         case 18u: { return set_lum(cs, lum(cb)); }
         case 19u: { return set_lum(cb, lum(cs)); }
+        case 20u: { return clamp(cb + 2.0 * cs - 1.0, vec3<f32>(0.0), vec3<f32>(1.0)); }
+        case 21u: { return select(dodge(cb, 2.0 * cs - 1.0), burn(cb, 2.0 * cs), cs <= vec3<f32>(0.5)); }
+        case 22u: { return select(max(cb, 2.0 * cs - 1.0), min(cb, 2.0 * cs), cs <= vec3<f32>(0.5)); }
+        case 23u: { return step(vec3<f32>(1.0), cb + cs); }
+        case 24u: { return clamp(cb + cs - 0.5, vec3<f32>(0.0), vec3<f32>(1.0)); }
+        case 25u: { return max(cs - cb, vec3<f32>(0.0)); }
+        case 26u: { return select(min(cs / max(cb, vec3<f32>(1e-6)), vec3<f32>(1.0)), vec3<f32>(1.0), cb <= vec3<f32>(0.0)); }
+        case 27u: { return vec3<f32>(1.0) - abs(cb - cs); }
+        case 28u: {
+            let b = max(cb.r, max(cb.g, cb.b));
+            let v = max(cs.r, max(cs.g, cs.b));
+            return select(vec3<f32>(v), cb * v / max(b, 1e-6), b > 0.0);
+        }
         default: { return cs; }
     }
 }

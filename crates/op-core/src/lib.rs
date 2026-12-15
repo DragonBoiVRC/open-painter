@@ -175,10 +175,19 @@ pub enum BlendMode {
     Saturation,
     Color,
     Luminosity,
+    LinearLight,
+    VividLight,
+    PinLight,
+    HardMix,
+    SignedAdd,
+    InverseSubtract,
+    InverseDivide,
+    InverseDifference,
+    Value,
 }
 
 impl BlendMode {
-    pub const ALL: [BlendMode; 20] = [
+    pub const ALL: [BlendMode; 29] = [
         BlendMode::Normal,
         BlendMode::Multiply,
         BlendMode::Screen,
@@ -199,6 +208,15 @@ impl BlendMode {
         BlendMode::Saturation,
         BlendMode::Color,
         BlendMode::Luminosity,
+        BlendMode::LinearLight,
+        BlendMode::VividLight,
+        BlendMode::PinLight,
+        BlendMode::HardMix,
+        BlendMode::SignedAdd,
+        BlendMode::InverseSubtract,
+        BlendMode::InverseDivide,
+        BlendMode::InverseDifference,
+        BlendMode::Value,
     ];
 
     pub fn name(self) -> &'static str {
@@ -223,6 +241,15 @@ impl BlendMode {
             BlendMode::Saturation => "Saturation",
             BlendMode::Color => "Color",
             BlendMode::Luminosity => "Luminosity",
+            BlendMode::LinearLight => "Linear light",
+            BlendMode::VividLight => "Vivid light",
+            BlendMode::PinLight => "Pin light",
+            BlendMode::HardMix => "Hard mix",
+            BlendMode::SignedAdd => "Signed add",
+            BlendMode::InverseSubtract => "Inverse subtract",
+            BlendMode::InverseDivide => "Inverse divide",
+            BlendMode::InverseDifference => "Inverse difference",
+            BlendMode::Value => "Value",
         }
     }
 

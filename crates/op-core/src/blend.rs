@@ -56,8 +56,22 @@ pub fn blend(mode: BlendMode, cb: f32, cs: f32) -> f32 {
         BlendMode::Divide => {
             if cs <= 0.0 { 1.0 } else { (cb / cs).min(1.0) }
         }
+        BlendMode::LinearLight => (cb + 2.0 * cs - 1.0).clamp(0.0, 1.0),
+        BlendMode::VividLight => {
+            if cs <= 0.5 { blend(BlendMode::ColorBurn, cb, 2.0 * cs) } else { blend(BlendMode::ColorDodge, cb, 2.0 * cs - 1.0) }
+        }
+        BlendMode::PinLight => {
+            if cs <= 0.5 { cb.min(2.0 * cs) } else { cb.max(2.0 * cs - 1.0) }
+        }
+        BlendMode::HardMix => {
+            if cb + cs >= 1.0 { 1.0 } else { 0.0 }
+        }
+        BlendMode::SignedAdd => (cb + cs - 0.5).clamp(0.0, 1.0),
+        BlendMode::InverseSubtract => (cs - cb).max(0.0),
+        BlendMode::InverseDivide => blend(BlendMode::Divide, cs, cb),
+        BlendMode::InverseDifference => 1.0 - (cb - cs).abs(),
         // Non-separable modes need all three channels; see `blend_rgb`.
-        BlendMode::Hue | BlendMode::Saturation | BlendMode::Color | BlendMode::Luminosity => cs,
+        BlendMode::Hue | BlendMode::Saturation | BlendMode::Color | BlendMode::Luminosity | BlendMode::Value => cs,
     }
 }
 
@@ -106,6 +120,11 @@ pub fn blend_rgb(mode: BlendMode, cb: [f32; 3], cs: [f32; 3]) -> [f32; 3] {
         BlendMode::Saturation => set_lum(set_sat(cb, sat(cs)), lum(cb)),
         BlendMode::Color => set_lum(cs, lum(cb)),
         BlendMode::Luminosity => set_lum(cb, lum(cs)),
+        // The brightness (largest channel) of the source with the colour of the backdrop.
+        BlendMode::Value => {
+            let (b, s) = (cb[0].max(cb[1]).max(cb[2]), cs[0].max(cs[1]).max(cs[2]));
+            if b > 0.0 { cb.map(|v| v * s / b) } else { [s; 3] }
+        }
         _ => [0, 1, 2].map(|i| blend(mode, cb[i], cs[i])),
     }
 }
