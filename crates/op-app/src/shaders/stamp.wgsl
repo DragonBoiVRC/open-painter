@@ -229,11 +229,34 @@ fn alpha_at(i: VsOut, world_pos: vec3<f32>, normal: vec3<f32>) -> f32 {
     return t * stencil * i.values.z;
 }
 
+// `p` turned by `angle` about the line parallel to `axis` (1 x, 2 y, 3 z) through `c`, which is
+// given on the two other axes.
+fn turn(p: vec3<f32>, axis: i32, angle: f32, c: vec2<f32>) -> vec3<f32> {
+    let u = axis % 3;
+    let v = (axis + 1) % 3;
+    let s = sin(angle);
+    let k = cos(angle);
+    var q = p;
+    q[u] = c.x + k * (p[u] - c.x) - s * (p[v] - c.y);
+    q[v] = c.y + s * (p[u] - c.x) + k * (p[v] - c.y);
+    return q;
+}
+
 // With symmetry on, a texel is painted when either it or its mirror image is under the brush
 // and visible, which paints the mirrored stroke on a symmetric model.
 fn stamp_alpha(i: VsOut) -> f32 {
-    let a = alpha_at(i, i.world_pos, i.normal);
-    let axis = i32(i.shape.w + 0.5);
+    var a = alpha_at(i, i.world_pos, i.normal);
+    var axis = i32(i.shape.w + 0.5);
+    if (axis >= 10) {
+        // Radial: `axis` holds 10 * copies + axis, and `opacity.zw` the centre.
+        let copies = axis / 10;
+        axis = axis % 10;
+        for (var k = 1; k < copies; k++) {
+            let angle = 6.2831853 * f32(k) / f32(copies);
+            a = max(a, alpha_at(i, turn(i.world_pos, axis, angle, i.opacity.zw), turn(i.normal, axis, angle, vec2<f32>(0.0))));
+        }
+        return a;
+    }
     if (axis == 0) { return a; }
     let b = alpha_at(i, mirror_point(i.world_pos, axis, i.color.w), mirror_dir(i.normal, axis));
     return max(a, b);

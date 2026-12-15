@@ -2562,6 +2562,15 @@ mod tests {
         };
         assert_eq!(painted(0.0), (true, false), "without symmetry only the visible side is painted");
         assert_eq!(painted(1.0), (true, true), "with symmetry the mirror image is painted too");
+
+        // Radial: two copies about Y paint the point half a turn round.
+        rig.run(&doc, &[PaintOp::Reset(SIZE)]);
+        let mut stamp = dab(SIZE as f32 / 2.0, 20.0, 1.0, [0.0, 1.0, 0.0, 0.0]);
+        stamp.shape[3] = 22.0;
+        rig.run(&doc, &[PaintOp::BeginStroke { layer, target: Target::Content }, PaintOp::Stamps { layer, target: Target::Content, stamps: vec![stamp] }]);
+        let metal = rig.metal();
+        let turned = Vec3::new(-front.x, front.y, -front.z);
+        assert!(texel_rg(&metal, sphere_uv(front)).1 > 240 && texel_rg(&metal, sphere_uv(turned)).1 > 240, "radial copy missing");
     }
 
     /// A sphere cut into a northern set (first half of the indices) and a southern one.

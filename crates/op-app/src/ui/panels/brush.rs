@@ -93,7 +93,12 @@ impl App {
                     }
                 }
             });
-            hint(ui, "Mirrors strokes across a plane through the middle of the model (L toggles X).");
+            ui.add(egui::Slider::new(&mut self.radial, 1..=16).text("Radial copies"));
+            hint(ui, if self.radial > 1 {
+                "Paints copies around the middle of the model, about the axis picked above (Y if Off)."
+            } else {
+                "Mirrors strokes across a plane through the middle of the model (L toggles X)."
+            });
         });
         section(ui, "Shape", |ui| {
             ui.horizontal(|ui| {

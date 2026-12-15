@@ -79,6 +79,10 @@ pub fn smart_materials_dir() -> PathBuf {
     data_dir().join("smart-materials")
 }
 
+pub fn smart_masks_dir() -> PathBuf {
+    data_dir().join("smart-masks")
+}
+
 pub fn generators_dir() -> PathBuf {
     data_dir().join("generators")
 }

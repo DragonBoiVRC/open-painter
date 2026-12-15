@@ -558,6 +558,8 @@ struct App {
     recent: Vec<PathBuf>,
     /// Mirror painting across a plane through the model's centre: 0 off, 1 x, 2 y, 3 z.
     symmetry: u32,
+    /// Copies painted around the middle of the model (1 is off), about the symmetry axis or else Y.
+    radial: u32,
     channels: PaintChannels,
     stroke: Stroke,
     /// Where the last viewport stroke ended, so Shift+click can continue it in a straight line.
@@ -664,6 +666,8 @@ struct App {
     /// Brush presets the user saved, by name.
     user_brushes: Vec<(String, ui::panels::BrushPreset)>,
     smart_materials: Vec<SmartMaterial>,
+    /// The user's saved masks, each as a one-layer smart material.
+    smart_masks: Vec<SmartMaterial>,
     /// Problems found while loading the user's smart materials and generator files.
     definition_warnings: Vec<String>,
     smart_ui: SmartUi,
@@ -797,6 +801,7 @@ impl App {
             display_saved: Some(display.clone()),
             recent: files::load_recent(),
             symmetry: 0,
+            radial: 1,
             channels: PaintChannels {
                 base: true,
                 metal: false,
@@ -906,6 +911,7 @@ impl App {
             custom_generators,
             user_brushes,
             smart_materials,
+            smart_masks: files::load_smart_materials(&files::smart_masks_dir()).0,
             definition_warnings,
             smart_ui: SmartUi::default(),
             dock: Some(dock_state),
@@ -1867,6 +1873,21 @@ impl App {
     }
 
     fn make_stamp(&self, px: [f32; 2], ppp: f32, target: Target, dir: [f32; 2]) -> Stamp {
+        let mut s = self.mirrored_stamp(px, ppp, target, dir);
+        // As in mirroring: smudge and clone read from a point on screen, which a copy would get wrong.
+        if self.radial > 1 && !matches!(self.tool, Tool::Smudge | Tool::Clone) {
+            let axis = if self.symmetry == 0 { 2 } else { self.symmetry };
+            let (lo, hi) = self.mesh.bounds();
+            let mid = [0, 1, 2].map(|i| (lo[i] + hi[i]) * 0.5);
+            // The centre on the two other axes, in the order the shader rotates them.
+            let (u, v) = (axis as usize % 3, (axis as usize + 1) % 3);
+            s.shape[3] = (10 * self.radial.min(32) + axis) as f32;
+            [s.opacity[2], s.opacity[3]] = [mid[u], mid[v]];
+        }
+        s
+    }
+
+    fn mirrored_stamp(&self, px: [f32; 2], ppp: f32, target: Target, dir: [f32; 2]) -> Stamp {
         self.make_stamp_raw([px[0], px[1], self.brush.radius_pts * ppp, self.brush.hardness], target, dir)
     }
 
@@ -2460,6 +2481,29 @@ impl App {
             }
             Err(e) => self.smart_ui.message = format!("Could not save: {e}"),
         }
+    }
+
+    fn save_smart_mask(&mut self, name: String) {
+        let Some(mut node) = self.selected.and_then(|id| self.doc.extract(id)).filter(|n| n.mask.is_some()) else {
+            self.status = "Select a layer with a mask to save.".into();
+            return;
+        };
+        node.kind = op_core::NodeKind::Paint;
+        let material = SmartMaterial { name: name.clone(), nodes: vec![node] };
+        let stem: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "-_ ".contains(c) { c } else { '_' }).collect();
+        let dir = files::smart_masks_dir();
+        let saved = material.to_json().map_err(|e| e.to_string()).and_then(|json| {
+            std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(dir.join(format!("{}.json", stem.trim())), json)).map_err(|e| e.to_string())
+        });
+        self.status = match saved {
+            Ok(()) => {
+                self.smart_masks.retain(|m| m.name != name);
+                self.smart_masks.push(material);
+                self.shelf.save_name.clear();
+                format!("Saved the mask '{name}'.")
+            }
+            Err(e) => format!("Could not save: {e}"),
+        };
     }
 
     fn commit_gesture(&mut self, ui: &egui::Ui) {

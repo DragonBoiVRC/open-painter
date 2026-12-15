@@ -136,6 +136,8 @@ pub enum Asset {
     /// Index into the app's smart material list.
     Material(usize),
     Mask(Generator),
+    /// A saved mask of the user's: generator, levels and all.
+    UserMask(Box<op_core::Mask>),
     Brush(BrushPreset),
     /// An imported texture, by library id.
     Texture(String),
@@ -381,7 +383,11 @@ pub fn visible<'a>(entries: &'a [Entry], category: Category, query: &str) -> Vec
 impl App {
     pub(crate) fn shelf_panel(&mut self, ui: &mut egui::Ui) {
         let texture_list: Vec<(String, String)> = self.assets.iter().map(|a| (a.id.clone(), a.name.clone())).collect();
-        let entries = catalog(&self.smart_materials, &self.custom_generators, &texture_list, &self.user_brushes);
+        let mut entries = catalog(&self.smart_materials, &self.custom_generators, &texture_list, &self.user_brushes);
+        entries.extend(self.smart_masks.iter().filter_map(|m| {
+            let mask = m.nodes.first()?.mask.clone()?;
+            Some(Entry { category: Category::Masks, name: m.name.clone(), asset: Asset::UserMask(Box::new(mask)), swatch: None })
+        }));
         let mut chosen: Option<Asset> = None;
 
         ui.horizontal_top(|ui| {
@@ -460,7 +466,7 @@ impl App {
                 let wanted: Vec<String> = shown.iter().filter_map(|e| if let Asset::Texture(id) = &e.asset { Some(id.clone()) } else { None }).collect();
                 self.ensure_tex_thumbs(ui.ctx(), &wanted);
                 let tile = self.shelf.tile;
-                let footer = if matches!(self.shelf.category, Category::Materials | Category::Brushes) && self.shelf.query.trim().is_empty() {
+                let footer = if matches!(self.shelf.category, Category::Materials | Category::Masks | Category::Brushes) && self.shelf.query.trim().is_empty() {
                     30.0
                 } else {
                     0.0
@@ -498,6 +504,14 @@ impl App {
                         if ui.add_enabled(ok, egui::Button::new("Save the current brush")).clicked() {
                             self.save_user_brush(self.shelf.save_name.trim().to_string());
                             self.shelf.save_name.clear();
+                        }
+                    });
+                } else if footer > 0.0 && self.shelf.category == Category::Masks {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut self.shelf.save_name).hint_text("name").desired_width(140.0));
+                        let ok = !self.shelf.save_name.trim().is_empty();
+                        if ui.add_enabled(ok, egui::Button::new("Save the selected layer's mask")).on_hover_text("Saves how the mask is made; painted strokes are not included").clicked() {
+                            self.save_smart_mask(self.shelf.save_name.trim().to_string());
                         }
                     });
                 } else if footer > 0.0 {
@@ -659,7 +673,7 @@ impl App {
         }
         let tip = match &e.asset {
             Asset::Material(_) => "Double-click to add to the layer stack, or drag it there",
-            Asset::Mask(_) => "Double-click to give the selected layer this mask, or drag it onto a layer",
+            Asset::Mask(_) | Asset::UserMask(_) => "Double-click to give the selected layer this mask, or drag it onto a layer",
             Asset::Brush(_) => "Double-click to use this brush",
             Asset::Texture(_) => "Double-click to use it on the selected fill layer (or a new one); drag it onto a layer or a slot. Right-click for more.",
         };
@@ -673,6 +687,14 @@ impl App {
                 self.add_smart_material(i);
                 self.status = self.smart_ui.message.clone();
             }
+            Asset::UserMask(mask) => match self.selected.filter(|id| self.doc.find(*id).is_some()) {
+                Some(id) => self.edit(|d| {
+                    if let Some(n) = d.find_mut(id) {
+                        n.mask = Some(*mask);
+                    }
+                }),
+                None => self.status = "Select a layer first, then use the mask.".into(),
+            },
             Asset::Mask(g) => match self.selected.filter(|id| self.doc.find(*id).is_some()) {
                 Some(id) => {
                     self.apply_gen_action(id, GenAction::NewMask(g));
