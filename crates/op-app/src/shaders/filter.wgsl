@@ -11,10 +11,15 @@
 //   kind 7: hue / saturation / brightness (v = hue turns, saturation, brightness)
 //   kind 8: posterize (v.x = steps); kind 9: brightness / contrast (v.x = brightness, v.y = contrast)
 //   kind 10: grayscale (v.x = amount, colours only); kind 11: edge detect (v.x = strength)
+//   kind 12: gradient map (colors = low, mid, high); kind 13: color balance (v.xyz = offsets)
+//   kind 14: clamp (v = min, max); kind 15: replace color (v.x = tolerance, colors = from, to)
+//   kinds 16-18 combine `a`, the layer, with `b`, its blurred copy: high pass, glow, bevel
+//   kind 19: slope blur (v = radius, noise scale); kind 20: directional warp (v = amount, scale, dir)
 
 struct Params {
     kind: vec4<u32>,   // x: kind
     v: vec4<f32>,      // blur: radius, dir.x, dir.y | sharpen: amount | levels: black, white, gamma
+    colors: array<vec4<f32>, 3>,
 };
 
 @group(0) @binding(0) var<uniform> p: Params;
@@ -78,6 +83,7 @@ fn tone(v: f32, kind: u32) -> f32 {
         let n = max(p.v.x, 2.0) - 1.0;
         return floor(clamp(v, 0.0, 1.0) * n + 0.5) / n;
     }
+    if (kind == 14u) { return clamp(v, p.v.x, max(p.v.x, p.v.y)); }
     return clamp((v - 0.5) * p.v.y + 0.5 + p.v.x, 0.0, 1.0);
 }
 
@@ -209,6 +215,65 @@ fn edge_color(xy: vec2<i32>) -> vec4<f32> {
     return vec4<f32>(vec3<f32>(e) * here.a, here.a);
 }
 
+// Colours are linear; lightness and colour matching are judged as they look (roughly sRGB).
+fn perceptual(c: vec3<f32>) -> vec3<f32> {
+    return pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
+}
+
+fn map_rgb(s: vec4<f32>, kind: u32) -> vec4<f32> {
+    let cov = s.a;
+    if (cov <= 0.0) { return s; }
+    var c = s.rgb / cov;
+    if (kind == 12u) {
+        let l = clamp(dot(perceptual(c), vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0) * 2.0;
+        c = select(mix(p.colors[1].rgb, p.colors[2].rgb, l - 1.0), mix(p.colors[0].rgb, p.colors[1].rgb, l), l < 1.0);
+    } else if (kind == 13u) {
+        c = pow(clamp(perceptual(c) + p.v.xyz * 0.5, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(2.2));
+    } else {
+        let tol = max(p.v.x, 1e-4);
+        let w = 1.0 - smoothstep(tol * 0.5, tol, distance(perceptual(c), p.colors[0].rgb));
+        c = mix(c, p.colors[1].rgb, w);
+    }
+    return vec4<f32>(c * cov, cov);
+}
+
+fn high_color(a: vec4<f32>, b: vec4<f32>) -> vec4<f32> {
+    if (a.a <= 0.0 || b.a <= 0.0) { return a; }
+    return vec4<f32>(clamp(vec3<f32>(0.5) + a.rgb / a.a - b.rgb / b.a, vec3<f32>(0.0), vec3<f32>(1.0)) * a.a, a.a);
+}
+
+fn high_scalar(a: vec4<f32>, b: vec4<f32>) -> vec4<f32> {
+    if (a.g <= 0.0 || b.g <= 0.0) { return a; }
+    return vec4<f32>(clamp(0.5 + a.r / a.g - b.r / b.g, 0.0, 1.0) * a.g, a.g, a.b, a.a);
+}
+
+fn glow_color(a: vec4<f32>, b: vec4<f32>) -> vec4<f32> {
+    let m = max(a, b * p.v.x);
+    let cov = min(m.a, 1.0);
+    return vec4<f32>(min(m.rgb, vec3<f32>(cov)), cov);
+}
+
+fn glow_scalar(a: vec4<f32>, b: vec4<f32>) -> vec4<f32> {
+    let m = max(a, b * p.v.x);
+    let cov = min(m.g, 1.0);
+    return vec4<f32>(min(m.r, cov), cov, 0.0, cov);
+}
+
+// Height is flat at 0.5; the blurred coverage falls to a half at the edge of the paint.
+fn bevel(a: vec4<f32>, b: vec4<f32>) -> vec4<f32> {
+    if (a.g <= 0.0) { return a; }
+    let ramp = clamp(2.0 * b.g - 1.0, 0.0, 1.0);
+    return vec4<f32>((0.5 + (a.r / a.g - 0.5) * ramp) * a.g, a.g, a.b, a.a);
+}
+
+fn smear(t: texture_2d<f32>, xy: vec2<i32>, step: vec2<f32>) -> vec4<f32> {
+    var sum = vec4<f32>(0.0);
+    for (var k = 0; k < 8; k++) {
+        sum += load(t, xy + vec2<i32>(round(step * f32(k))));
+    }
+    return sum / 8.0;
+}
+
 @fragment
 fn fs_main(@builtin(position) pos: vec4<f32>) -> Out {
     let xy = vec2<i32>(pos.xy);
@@ -277,6 +342,61 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> Out {
         o.height = edge_scalar(a_height, xy);
         o.emissive = load(a_emissive, xy);
         o.opacity = load(a_opacity, xy);
+    } else if (kind == 12u || kind == 13u || kind == 15u) {
+        o.base = map_rgb(load(a_base, xy), kind);
+        o.metal = load(a_metal, xy);
+        o.rough = load(a_rough, xy);
+        o.height = load(a_height, xy);
+        o.emissive = map_rgb(load(a_emissive, xy), kind);
+        o.opacity = load(a_opacity, xy);
+    } else if (kind == 16u) {
+        o.base = high_color(load(a_base, xy), load(b_base, xy));
+        o.metal = high_scalar(load(a_metal, xy), load(b_metal, xy));
+        o.rough = high_scalar(load(a_rough, xy), load(b_rough, xy));
+        o.height = high_scalar(load(a_height, xy), load(b_height, xy));
+        o.emissive = load(a_emissive, xy);
+        o.opacity = load(a_opacity, xy);
+    } else if (kind == 17u) {
+        o.base = glow_color(load(a_base, xy), load(b_base, xy));
+        o.metal = glow_scalar(load(a_metal, xy), load(b_metal, xy));
+        o.rough = glow_scalar(load(a_rough, xy), load(b_rough, xy));
+        o.height = glow_scalar(load(a_height, xy), load(b_height, xy));
+        o.emissive = glow_color(load(a_emissive, xy), load(b_emissive, xy));
+        o.opacity = glow_scalar(load(a_opacity, xy), load(b_opacity, xy));
+    } else if (kind == 18u) {
+        o.base = load(a_base, xy);
+        o.metal = load(a_metal, xy);
+        o.rough = load(a_rough, xy);
+        o.height = bevel(load(a_height, xy), load(b_height, xy));
+        o.emissive = load(a_emissive, xy);
+        o.opacity = load(a_opacity, xy);
+    } else if (kind == 19u || kind == 20u) {
+        let np = (vec2<f32>(xy) / vec2<f32>(textureDimensions(a_base))) * p.v.y;
+        var step: vec2<f32>;
+        if (kind == 19u) {
+            let e = vec2<f32>(0.05, 0.0);
+            let slope = vec2<f32>(vnoise(np + e.xy) - vnoise(np - e.xy), vnoise(np + e.yx) - vnoise(np - e.yx));
+            step = slope / max(length(slope), 1e-5) * p.v.x / 7.0;
+        } else {
+            // One sample at a noisy distance along `dir`, rather than an average.
+            step = p.v.zw * vnoise(np) * p.v.x;
+        }
+        if (kind == 19u) {
+            o.base = smear(a_base, xy, step);
+            o.metal = smear(a_metal, xy, step);
+            o.rough = smear(a_rough, xy, step);
+            o.height = smear(a_height, xy, step);
+            o.emissive = smear(a_emissive, xy, step);
+            o.opacity = smear(a_opacity, xy, step);
+        } else {
+            let q = xy - vec2<i32>(round(step));
+            o.base = load(a_base, q);
+            o.metal = load(a_metal, q);
+            o.rough = load(a_rough, q);
+            o.height = load(a_height, q);
+            o.emissive = load(a_emissive, q);
+            o.opacity = load(a_opacity, q);
+        }
     } else if (kind == 7u) {
         o.base = map_hsb(load(a_base, xy));
         o.metal = load(a_metal, xy);

@@ -75,6 +75,8 @@ struct ProjParams {
 struct FilterParams {
     kind: [u32; 4],
     v: [f32; 4],
+    /// Colours the filter uses (gradient stops, replace from / to).
+    colors: [[f32; 4]; 3],
 }
 
 /// The most filters one layer applies, whatever a project file asks for.
@@ -643,11 +645,15 @@ impl Compositor {
     fn filtered(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, input: &Layer, filters: &[Filter]) -> Option<Layer> {
         let mut current: Option<Layer> = None;
         for f in filters.iter().take(MAX_FILTERS).map(|f| f.sanitized()) {
+            let mut colors = [[0.0f32; 4]; 3];
+            let linear = |c: [f32; 3]| [srgb_to_linear(c[0]), srgb_to_linear(c[1]), srgb_to_linear(c[2]), 0.0];
+            // Two passes that blur along x then y, then one that combines the blur with the original.
+            let around = |radius: f32, kind: u32, amount: f32| vec![(0, [radius, 1.0, 0.0, 0.0]), (0, [radius, 0.0, 1.0, 0.0]), (kind, [amount, 0.0, 0.0, 0.0])];
             let passes: Vec<(u32, [f32; 4])> = match f {
                 Filter::Blur { radius } if radius < 0.5 => continue,
                 Filter::Blur { radius } => vec![(0, [radius, 1.0, 0.0, 0.0]), (0, [radius, 0.0, 1.0, 0.0])],
                 Filter::Sharpen { amount, .. } if amount <= 0.0 => continue,
-                Filter::Sharpen { amount, radius } => vec![(0, [radius, 1.0, 0.0, 0.0]), (0, [radius, 0.0, 1.0, 0.0]), (1, [amount, 0.0, 0.0, 0.0])],
+                Filter::Sharpen { amount, radius } => around(radius, 1, amount),
                 Filter::Invert => vec![(2, [0.0; 4])],
                 Filter::Levels { black, white, gamma } => {
                     if black == 0.0 && white == 1.0 && gamma == 1.0 {
@@ -682,26 +688,55 @@ impl Compositor {
                 Filter::Grayscale { amount } => vec![(10, [amount, 0.0, 0.0, 0.0])],
                 Filter::EdgeDetect { strength } if strength <= 0.0 => continue,
                 Filter::EdgeDetect { strength } => vec![(11, [strength, 0.0, 0.0, 0.0])],
+                Filter::GradientMap { low, mid, high } => {
+                    colors = [linear(low), linear(mid), linear(high)];
+                    vec![(12, [0.0; 4])]
+                }
+                Filter::ColorBalance { red, green, blue } => {
+                    if red == 0.0 && green == 0.0 && blue == 0.0 {
+                        continue;
+                    }
+                    vec![(13, [red, green, blue, 0.0])]
+                }
+                Filter::Clamp { min, max } if min <= 0.0 && max >= 1.0 => continue,
+                Filter::Clamp { min, max } => vec![(14, [min, max, 0.0, 0.0])],
+                Filter::ReplaceColor { from, to, tolerance } => {
+                    // `from` is compared as sRGB, the way it was picked.
+                    colors = [[from[0], from[1], from[2], 0.0], linear(to), [0.0; 4]];
+                    vec![(15, [tolerance, 0.0, 0.0, 0.0])]
+                }
+                Filter::HighPass { radius } => around(radius, 16, 0.0),
+                Filter::Glow { radius, intensity } if radius < 0.5 || intensity <= 0.0 => continue,
+                Filter::Glow { radius, intensity } => around(radius, 17, intensity),
+                Filter::Bevel { radius } if radius < 0.5 => continue,
+                Filter::Bevel { radius } => around(radius, 18, 0.0),
+                Filter::SlopeBlur { radius, .. } if radius < 0.5 => continue,
+                Filter::SlopeBlur { radius, scale } => vec![(19, [radius, scale, 0.0, 0.0])],
+                Filter::DirectionalWarp { amount, .. } if amount <= 0.0 => continue,
+                Filter::DirectionalWarp { amount, angle, scale } => {
+                    let (s, c) = angle.to_radians().sin_cos();
+                    vec![(20, [amount, scale, c, s])]
+                }
             };
             let start = current.take();
             let source = start.as_ref().unwrap_or(input);
             let dst = self.acquire(device, encoder);
-            if let Filter::Sharpen { .. } = f {
+            if passes.len() == 3 {
                 // Blur a copy along x then y (blur ping-pongs through `tmp`), then combine with the original.
                 let tmp = self.acquire(device, encoder);
                 let blurred = self.acquire(device, encoder);
-                self.filter_pass(device, encoder, source, source, &tmp, passes[0]);
-                self.filter_pass(device, encoder, &tmp, &tmp, &blurred, passes[1]);
-                self.filter_pass(device, encoder, source, &blurred, &dst, passes[2]);
+                self.filter_pass(device, encoder, source, source, &tmp, passes[0], colors);
+                self.filter_pass(device, encoder, &tmp, &tmp, &blurred, passes[1], colors);
+                self.filter_pass(device, encoder, source, &blurred, &dst, passes[2], colors);
                 self.pool.push(tmp);
                 self.pool.push(blurred);
             } else if passes.len() == 2 {
                 let tmp = self.acquire(device, encoder);
-                self.filter_pass(device, encoder, source, source, &tmp, passes[0]);
-                self.filter_pass(device, encoder, &tmp, &tmp, &dst, passes[1]);
+                self.filter_pass(device, encoder, source, source, &tmp, passes[0], colors);
+                self.filter_pass(device, encoder, &tmp, &tmp, &dst, passes[1], colors);
                 self.pool.push(tmp);
             } else {
-                self.filter_pass(device, encoder, source, source, &dst, passes[0]);
+                self.filter_pass(device, encoder, source, source, &dst, passes[0], colors);
             }
             if let Some(old) = start {
                 self.pool.push(old);
@@ -711,8 +746,9 @@ impl Compositor {
         current
     }
 
-    fn filter_pass(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, a: &Layer, b: &Layer, dst: &Layer, pass: (u32, [f32; 4])) {
-        let params = FilterParams { kind: [pass.0, 0, 0, 0], v: pass.1 };
+    #[allow(clippy::too_many_arguments)]
+    fn filter_pass(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, a: &Layer, b: &Layer, dst: &Layer, pass: (u32, [f32; 4]), colors: [[f32; 4]; 3]) {
+        let params = FilterParams { kind: [pass.0, 0, 0, 0], v: pass.1, colors };
         let ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("filter_params"),
             contents: bytemuck::bytes_of(&params),

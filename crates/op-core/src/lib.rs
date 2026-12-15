@@ -833,6 +833,24 @@ pub enum Filter {
     Grayscale { amount: f32 },
     /// Replace colours and values with how fast they change (a Sobel gradient) times `strength`.
     EdgeDetect { strength: f32 },
+    /// Recolour by lightness: black becomes `low`, mid grey `mid`, white `high` (sRGB). Colours only.
+    GradientMap { low: [f32; 3], mid: [f32; 3], high: [f32; 3] },
+    /// Add to (or take from) each of red, green and blue, -1..1. Colours only.
+    ColorBalance { red: f32, green: f32, blue: f32 },
+    /// Keep colours and values inside `min..max`.
+    Clamp { min: f32, max: f32 },
+    /// Swap colours near `from` for `to` (both sRGB); `tolerance` is how near. Colours only.
+    ReplaceColor { from: [f32; 3], to: [f32; 3], tolerance: f32 },
+    /// Keep only detail finer than `radius` texels, around mid grey.
+    HighPass { radius: f32 },
+    /// Spread the paint outwards as a soft halo.
+    Glow { radius: f32, intensity: f32 },
+    /// Round off the edges of painted height.
+    Bevel { radius: f32 },
+    /// Smear along the slopes of a noise field, `radius` texels at most: ragged, eroded edges.
+    SlopeBlur { radius: f32, scale: f32 },
+    /// Push the paint one way, by noise: `amount` texels at most, `angle` in degrees.
+    DirectionalWarp { amount: f32, angle: f32, scale: f32 },
 }
 
 impl Filter {
@@ -851,11 +869,20 @@ impl Filter {
             Filter::BrightnessContrast { .. } => "Brightness / contrast",
             Filter::Grayscale { .. } => "Grayscale",
             Filter::EdgeDetect { .. } => "Edge detect",
+            Filter::GradientMap { .. } => "Gradient map",
+            Filter::ColorBalance { .. } => "Color balance",
+            Filter::Clamp { .. } => "Clamp",
+            Filter::ReplaceColor { .. } => "Replace color",
+            Filter::HighPass { .. } => "High pass",
+            Filter::Glow { .. } => "Glow",
+            Filter::Bevel { .. } => "Bevel",
+            Filter::SlopeBlur { .. } => "Slope blur",
+            Filter::DirectionalWarp { .. } => "Directional warp",
         }
     }
 
     /// A new filter of each kind with its default settings.
-    pub fn defaults() -> [Filter; 13] {
+    pub fn defaults() -> [Filter; 22] {
         [
             Filter::Blur { radius: 4.0 },
             Filter::Sharpen { amount: 1.0, radius: 3.0 },
@@ -870,12 +897,22 @@ impl Filter {
             Filter::BrightnessContrast { brightness: 0.0, contrast: 1.0 },
             Filter::Grayscale { amount: 1.0 },
             Filter::EdgeDetect { strength: 1.0 },
+            Filter::GradientMap { low: [0.08, 0.05, 0.04], mid: [0.55, 0.27, 0.1], high: [0.95, 0.85, 0.65] },
+            Filter::ColorBalance { red: 0.0, green: 0.0, blue: 0.0 },
+            Filter::Clamp { min: 0.0, max: 1.0 },
+            Filter::ReplaceColor { from: [1.0, 0.0, 0.0], to: [0.0, 0.0, 1.0], tolerance: 0.3 },
+            Filter::HighPass { radius: 6.0 },
+            Filter::Glow { radius: 12.0, intensity: 1.5 },
+            Filter::Bevel { radius: 8.0 },
+            Filter::SlopeBlur { radius: 16.0, scale: 12.0 },
+            Filter::DirectionalWarp { amount: 16.0, angle: 90.0, scale: 8.0 },
         ]
     }
 
     /// The same filter with anything non-finite replaced and every setting clamped to its range.
     pub fn sanitized(self) -> Self {
         let f = |v: f32, d: f32, lo: f32, hi: f32| if v.is_finite() { v.clamp(lo, hi) } else { d };
+        let c = |v: [f32; 3]| v.map(|x| f(x, 0.0, 0.0, 1.0));
         match self {
             Filter::Blur { radius } => Filter::Blur { radius: f(radius, 0.0, 0.0, 64.0) },
             Filter::Sharpen { amount, radius } => Filter::Sharpen { amount: f(amount, 0.0, 0.0, 8.0), radius: f(radius, 2.0, 0.5, 64.0) },
@@ -890,6 +927,15 @@ impl Filter {
             Filter::BrightnessContrast { brightness, contrast } => Filter::BrightnessContrast { brightness: f(brightness, 0.0, -1.0, 1.0), contrast: f(contrast, 1.0, 0.0, 4.0) },
             Filter::Grayscale { amount } => Filter::Grayscale { amount: f(amount, 1.0, 0.0, 1.0) },
             Filter::EdgeDetect { strength } => Filter::EdgeDetect { strength: f(strength, 1.0, 0.0, 16.0) },
+            Filter::GradientMap { low, mid, high } => Filter::GradientMap { low: c(low), mid: c(mid), high: c(high) },
+            Filter::ColorBalance { red, green, blue } => Filter::ColorBalance { red: f(red, 0.0, -1.0, 1.0), green: f(green, 0.0, -1.0, 1.0), blue: f(blue, 0.0, -1.0, 1.0) },
+            Filter::Clamp { min, max } => Filter::Clamp { min: f(min, 0.0, 0.0, 1.0), max: f(max, 1.0, 0.0, 1.0) },
+            Filter::ReplaceColor { from, to, tolerance } => Filter::ReplaceColor { from: c(from), to: c(to), tolerance: f(tolerance, 0.3, 0.0, 2.0) },
+            Filter::HighPass { radius } => Filter::HighPass { radius: f(radius, 6.0, 0.5, 64.0) },
+            Filter::Glow { radius, intensity } => Filter::Glow { radius: f(radius, 0.0, 0.0, 64.0), intensity: f(intensity, 1.0, 0.0, 8.0) },
+            Filter::Bevel { radius } => Filter::Bevel { radius: f(radius, 0.0, 0.0, 64.0) },
+            Filter::SlopeBlur { radius, scale } => Filter::SlopeBlur { radius: f(radius, 0.0, 0.0, 128.0), scale: f(scale, 8.0, 0.5, 64.0) },
+            Filter::DirectionalWarp { amount, angle, scale } => Filter::DirectionalWarp { amount: f(amount, 0.0, 0.0, 128.0), angle: f(angle, 0.0, -3600.0, 3600.0), scale: f(scale, 8.0, 0.5, 64.0) },
         }
     }
 }

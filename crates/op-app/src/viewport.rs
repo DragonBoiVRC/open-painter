@@ -1982,6 +1982,34 @@ mod tests {
         assert!(back[2] > 0.9 && back[0] < 0.1, "back to UV: {back:?}");
     }
 
+    /// Every filter, at its defaults, builds and runs; the recolouring ones change a fill's colour.
+    #[test]
+    fn every_filter_runs_and_colour_filters_recolour() {
+        use op_core::Filter;
+        let Some(mut rig) = Rig::new() else { return eprintln!("no GPU adapter; skipping") };
+        let mut doc = Document::default();
+        let group = doc.add(None, None, "group", NodeKind::Group { children: Vec::new() });
+        doc.add(Some(group), None, "red", NodeKind::Fill(FillParams { base: Some([1.0, 0.0, 0.0]), ..Default::default() }));
+        let centre = |rig: &Rig| {
+            let b = rig.read(&rig.gpu.paint().output.base, 8);
+            let i = (((SIZE / 2) * SIZE + SIZE / 2) * 8) as usize;
+            [0, 1, 2].map(|k| f16_to_f32(u16::from_le_bytes([b[i + k * 2], b[i + k * 2 + 1]])))
+        };
+        rig.run(&doc, &[PaintOp::Reset(SIZE)]);
+        for f in Filter::defaults() {
+            doc.find_mut(group).unwrap().filters = vec![f];
+            rig.run(&doc, &[]);
+        }
+        doc.find_mut(group).unwrap().filters = vec![Filter::ReplaceColor { from: [1.0, 0.0, 0.0], to: [0.0, 0.0, 1.0], tolerance: 0.3 }];
+        rig.run(&doc, &[]);
+        let c = centre(&rig);
+        assert!(c[0] < 0.01 && c[2] > 0.99, "red replaced by blue: {c:?}");
+        doc.find_mut(group).unwrap().filters = vec![Filter::GradientMap { low: [0.0; 3], mid: [0.0, 1.0, 0.0], high: [0.0, 1.0, 0.0] }];
+        rig.run(&doc, &[]);
+        let c = centre(&rig);
+        assert!(c[0] < 0.01 && c[1] > 0.1, "mapped to green: {c:?}");
+    }
+
     /// The tone filters act on the colour a group puts down.
     #[test]
     fn posterize_and_grayscale_filters_change_the_colour() {

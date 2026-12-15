@@ -377,6 +377,47 @@ fn filters_ui(ui: &mut egui::Ui, filters: &mut Vec<Filter>) -> bool {
                 }
                 Filter::Grayscale { amount } => changed |= super::slider_row(ui, "Amount", amount, 0.0..=1.0).changed(),
                 Filter::EdgeDetect { strength } => changed |= super::slider_row(ui, "Strength", strength, 0.0..=8.0).changed(),
+                Filter::GradientMap { low, mid, high } => {
+                    ui.horizontal(|ui| {
+                        ui.label("Dark, middle, light");
+                        for c in [low, mid, high] {
+                            changed |= ui.color_edit_button_rgb(c).changed();
+                        }
+                    });
+                }
+                Filter::ColorBalance { red, green, blue } => {
+                    changed |= super::slider_row(ui, "Red", red, -1.0..=1.0).changed();
+                    changed |= super::slider_row(ui, "Green", green, -1.0..=1.0).changed();
+                    changed |= super::slider_row(ui, "Blue", blue, -1.0..=1.0).changed();
+                }
+                Filter::Clamp { min, max } => {
+                    changed |= super::slider_row(ui, "Min", min, 0.0..=1.0).changed();
+                    changed |= super::slider_row(ui, "Max", max, 0.0..=1.0).changed();
+                }
+                Filter::ReplaceColor { from, to, tolerance } => {
+                    ui.horizontal(|ui| {
+                        ui.label("From");
+                        changed |= ui.color_edit_button_rgb(from).changed();
+                        ui.label("to");
+                        changed |= ui.color_edit_button_rgb(to).changed();
+                    });
+                    changed |= super::slider_row(ui, "Tolerance", tolerance, 0.0..=1.5).changed();
+                }
+                Filter::HighPass { radius } => changed |= super::slider_row(ui, "Radius", radius, 0.5..=64.0).changed(),
+                Filter::Glow { radius, intensity } => {
+                    changed |= super::slider_row(ui, "Radius", radius, 0.0..=64.0).changed();
+                    changed |= super::slider_row(ui, "Intensity", intensity, 0.0..=4.0).changed();
+                }
+                Filter::Bevel { radius } => changed |= super::slider_row(ui, "Width", radius, 0.0..=64.0).changed(),
+                Filter::SlopeBlur { radius, scale } => {
+                    changed |= super::slider_row(ui, "Radius", radius, 0.0..=64.0).changed();
+                    changed |= super::slider_row(ui, "Scale", scale, 0.5..=32.0).changed();
+                }
+                Filter::DirectionalWarp { amount, angle, scale } => {
+                    changed |= super::slider_row(ui, "Amount", amount, 0.0..=64.0).changed();
+                    changed |= super::slider_row(ui, "Angle", angle, -180.0..=180.0).changed();
+                    changed |= super::slider_row(ui, "Scale", scale, 0.5..=32.0).changed();
+                }
             }
             ui.separator();
         });
