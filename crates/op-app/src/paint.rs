@@ -150,6 +150,8 @@ pub enum PaintOp {
     /// Copy each (source, destination) node's paint and mask pixels (layer duplication). The
     /// destinations already exist in the document; missing sources are skipped.
     CopyLayers(Vec<(NodeId, NodeId)>),
+    /// Copy one layer's painted mask onto another's.
+    CopyMask { from: NodeId, to: NodeId },
     /// The baked tangent-space normal map of this set as RGBA8 (`None` removes it). It is combined
     /// with painted height in the viewport's normal map. Ignored if `size` is not the set's.
     SetBakedNormal { size: u32, rgba8: Option<Vec<u8>>, projection: Option<ProjectionData> },
@@ -1694,6 +1696,18 @@ impl PaintGpu {
                             }
                         }
                         self.store.insert(*from, src);
+                    }
+                    dirty = true;
+                }
+                PaintOp::CopyMask { from, to } => {
+                    let size = self.size;
+                    if from != to {
+                        if let Some(src) = self.store.remove(from) {
+                            if let (Some(s), Some(d)) = (&src.mask, self.store.get(to).and_then(|g| g.mask.as_ref())) {
+                                copy_tex(encoder, s, d, size);
+                            }
+                            self.store.insert(*from, src);
+                        }
                     }
                     dirty = true;
                 }

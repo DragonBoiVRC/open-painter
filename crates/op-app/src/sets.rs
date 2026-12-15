@@ -363,6 +363,10 @@ impl App {
         self.clear_queue();
         self.hist_order.clear();
         self.redo_order.clear();
+        self.clipboard = None;
+        self.mask_clip = None;
+        self.solo = None;
+        self.marked.clear();
         self.gesture_before = None;
         self.stroke.active = false;
         self.restart_procgen();
@@ -387,6 +391,10 @@ impl App {
         self.clear_queue();
         self.hist_order.clear();
         self.redo_order.clear();
+        self.clipboard = None;
+        self.mask_clip = None;
+        self.solo = None;
+        self.marked.clear();
         self.gesture_before = None;
         self.stroke.active = false;
         self.restart_procgen();
@@ -506,6 +514,11 @@ impl App {
             self.record(before);
         }
         self.stroke.active = false;
+        // The set being left keeps a picture of its whole look, and layer ids differ per set.
+        if self.solo.take().is_some() {
+            self.pending.push(PaintOp::QuickMask { on: self.quick_on });
+        }
+        self.marked.clear();
         self.flush_pending();
         self.restart_procgen();
         self.ensure_materialized(i);

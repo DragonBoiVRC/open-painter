@@ -39,6 +39,7 @@ use op_export::{ExportContext, ExportOutcome, ExportPreset, TextureSetData};
 use op_mesh::Mesh;
 use op_project::Project;
 use paint::{PaintOp, Stamp, Target, DEFAULT_TEXTURE_SIZE, MAX_STAMPS};
+use std::collections::HashSet;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
@@ -505,6 +506,13 @@ struct App {
     mesh: Mesh,
     mesh_name: String,
     selected: Option<NodeId>,
+    /// Further layers picked with Ctrl or Shift click; commands act on these and `selected`.
+    marked: HashSet<NodeId>,
+    /// Show only this layer on screen (never saved or exported).
+    solo: Option<NodeId>,
+    /// Copied layers, and the texture set they came from (paint follows only within it).
+    clipboard: Option<(usize, Vec<op_core::Node>)>,
+    mask_clip: Option<(usize, NodeId, Mask)>,
     /// Texture sets other than the active one (the active set's slot is `None`; its state is in the fields above).
     parked: Vec<Option<sets::SetState>>,
     active: usize,
@@ -755,6 +763,10 @@ impl App {
             mesh: Mesh::default(),
             mesh_name: "sphere".into(),
             selected,
+            marked: HashSet::new(),
+            solo: None,
+            clipboard: None,
+            mask_clip: None,
             parked: Vec::new(),
             active: 0,
             shelf: Default::default(),
@@ -1237,6 +1249,11 @@ impl App {
 
     fn start_export(&mut self) {
         if self.export.running.is_some() {
+            return;
+        }
+        // Export reads the composite back, so it must be the whole stack.
+        if self.solo.take().is_some() {
+            self.todo.push(Todo::Export);
             return;
         }
         let Some(preset) = self.presets.get(self.export.preset).cloned() else { return };
@@ -2389,9 +2406,11 @@ impl App {
             ops.insert(0, PaintOp::QuickMask { on: self.quick_on });
             self.quick_sent = Some((self.active, self.quick_on));
         }
-        let mut batches = vec![viewport::SetBatch { tile: None, set: self.active, doc: self.doc.clone(), ops }];
+        self.solo = self.solo.filter(|id| self.doc.find(*id).is_some());
+        let doc = self.solo.map_or_else(|| self.doc.clone(), |id| self.doc.solo(id));
+        let mut batches = vec![viewport::SetBatch { tile: None, set: self.active, doc: doc.clone(), ops }];
         for (tile, op) in std::mem::take(&mut self.pending_tiles) {
-            batches.push(viewport::SetBatch { tile: Some(tile), set: self.active, doc: self.doc.clone(), ops: vec![op] });
+            batches.push(viewport::SetBatch { tile: Some(tile), set: self.active, doc: doc.clone(), ops: vec![op] });
         }
         batches
     }
@@ -2769,6 +2788,17 @@ impl App {
         }
         if group {
             self.layer_command(layers::LayerCmd::Group);
+        }
+        if !ctx.egui_wants_keyboard_input() {
+            let (copy, paste) = ui.input(|i| {
+                (i.events.iter().any(|e| matches!(e, egui::Event::Copy)), i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))))
+            });
+            if copy {
+                self.copy_layers(ctx);
+            }
+            if paste {
+                self.paste_layers();
+            }
         }
         let sets = self.set_ranges_len();
         if next_set && sets > 1 {

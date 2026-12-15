@@ -4,6 +4,7 @@ mod bake;
 mod brush;
 mod display;
 mod fill;
+mod history;
 mod layer_dnd;
 pub mod layers;
 mod properties;

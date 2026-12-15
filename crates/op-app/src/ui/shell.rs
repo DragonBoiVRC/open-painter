@@ -79,6 +79,7 @@ impl App {
             Tab::Bake => self.bake_panel(ui),
             Tab::Display => self.display_panel(ui),
             Tab::Shelf => self.shelf_panel(ui),
+            Tab::History => self.history_panel(ui),
         }
     }
 

@@ -106,6 +106,7 @@ fn layer(name: &str, base: [f32; 3], metallic: Option<f32>, roughness: Option<f3
         channels: Default::default(),
         pattern_scale: 1.0,
         anchor: None,
+        tag: 0,
         kind: NodeKind::Fill(FillParams { base: Some(base), metallic, roughness, ..Default::default() }),
     }
 }
@@ -202,6 +203,7 @@ fn group(name: &str, children: Vec<Node>) -> Node {
         channels: Default::default(),
         pattern_scale: 1.0,
         anchor: None,
+        tag: 0,
         kind: NodeKind::Group { children },
     }
 }

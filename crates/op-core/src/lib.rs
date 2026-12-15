@@ -1002,8 +1002,12 @@ pub struct Node {
     /// masks higher up can react to it (see [`Mask::anchor`]). Names are looked up by the layers above.
     #[serde(default)]
     pub anchor: Option<String>,
+    /// Color label shown in the layer list: 0 is none, 1..=COLOR_TAGS picks a color.
+    #[serde(default)]
+    pub tag: u8,
 }
 
+pub const COLOR_TAGS: u8 = 6;
 pub const MIN_PATTERN_SCALE: f32 = 0.01;
 pub const MAX_PATTERN_SCALE: f32 = 100.0;
 
@@ -1080,7 +1084,7 @@ fn find_in_node(node: &Node, id: NodeId) -> bool {
     }
 }
 
-fn collect_preorder(node: &Node, out: &mut Vec<NodeId>) {
+pub fn collect_preorder(node: &Node, out: &mut Vec<NodeId>) {
     out.push(node.id);
     if let NodeKind::Group { children } = &node.kind {
         for c in children {
@@ -1199,6 +1203,7 @@ impl Document {
             channels: ChannelMixes::default(),
             pattern_scale: 1.0,
             anchor: None,
+            tag: 0,
         };
         let list = match parent.and_then(|p| self.find_mut(p)) {
             Some(Node { kind: NodeKind::Group { children }, .. }) => children,
@@ -1210,6 +1215,50 @@ impl Document {
     }
 
     /// A copy of the node and everything under it.
+    /// This document with only `id` showing: itself, what is in it and the groups around it.
+    /// A view for the screen; never saved or exported.
+    pub fn solo(&self, id: NodeId) -> Document {
+        fn hide(nodes: &mut [Node], id: NodeId) {
+            for n in nodes {
+                if n.id == id {
+                    n.visible = true;
+                } else if find_in_node(n, id) {
+                    n.visible = true;
+                    if let NodeKind::Group { children } = &mut n.kind {
+                        hide(children, id);
+                    }
+                } else {
+                    n.visible = false;
+                }
+            }
+        }
+        let mut d = self.clone();
+        if d.find(id).is_some() {
+            hide(&mut d.nodes, id);
+        }
+        d
+    }
+
+    /// Of `ids`, the ones that exist and are not inside another of them, bottom to top.
+    pub fn top_level(&self, ids: &[NodeId]) -> Vec<NodeId> {
+        let mut order = Vec::new();
+        for n in &self.nodes {
+            collect_preorder(n, &mut order);
+        }
+        order.retain(|id| ids.contains(id) && !ids.iter().any(|a| a != id && self.is_within(*a, *id)));
+        order
+    }
+
+    /// Move several layers into one new group, where the topmost of them was.
+    pub fn group_nodes(&mut self, ids: &[NodeId]) -> Option<NodeId> {
+        let ids = self.top_level(ids);
+        let group = self.wrap_in_group(*ids.last()?)?;
+        for (at, id) in ids[..ids.len() - 1].iter().enumerate() {
+            self.move_to(*id, Some(group), at);
+        }
+        Some(group)
+    }
+
     pub fn extract(&self, id: NodeId) -> Option<Node> {
         self.find(id).cloned()
     }
@@ -1363,6 +1412,21 @@ impl Document {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn solo_and_grouping_several_layers() {
+        use super::*;
+        let mut d = Document::default();
+        let a = d.add(None, None, "a", NodeKind::Paint);
+        let b = d.add(None, None, "b", NodeKind::Paint);
+        let c = d.add(None, None, "c", NodeKind::Paint);
+        let s = d.solo(b);
+        assert_eq!([a, b, c].map(|i| s.find(i).unwrap().visible), [false, true, false]);
+        let g = d.group_nodes(&[c, a]).unwrap();
+        assert_eq!(d.nodes.iter().map(|n| n.id).collect::<Vec<_>>(), [b, g]);
+        assert_eq!(d.top_level(&[g, a, c]), [g]);
+        assert!(d.solo(a).find(g).unwrap().visible);
+    }
+
     #[test]
     fn colour_adjust_leaves_identity_alone_and_moves_hue_saturation_and_brightness() {
         use super::{linear_to_srgb, ColorAdjust};

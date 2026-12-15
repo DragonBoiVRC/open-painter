@@ -15,6 +15,14 @@ const THUMB: f32 = 28.0;
 /// Everything a row can ask for; applied after the list is drawn so drawing never edits the document.
 enum LayerAct {
     Select(NodeId),
+    Toggle(NodeId),
+    Range(NodeId),
+    Solo(NodeId),
+    Copy(NodeId),
+    Paste,
+    CopyMask(NodeId),
+    PasteMask(NodeId),
+    Tag(NodeId, u8),
     Visible(NodeId, bool),
     ToggleFold(NodeId),
     BeginRename(NodeId),
@@ -83,6 +91,8 @@ impl App {
                                 ui,
                                 &self.doc,
                                 self.selected,
+                                &self.marked,
+                                self.solo,
                                 &mut self.renaming,
                                 &self.thumbs,
                                 &self.tex_thumbs,
@@ -140,8 +150,65 @@ impl App {
         }
 
         for a in acts {
-            self.apply_layer_act(a);
+            if let LayerAct::Copy(id) = a {
+                if !self.marked.contains(&id) {
+                    self.marked.clear();
+                    self.selected = Some(id);
+                }
+                self.copy_layers(ui.ctx());
+            } else {
+                self.apply_layer_act(a);
+            }
         }
+    }
+
+    /// The layers a command on `id` acts on: all the picked ones if it is among several.
+    fn targets(&self, id: NodeId) -> Vec<NodeId> {
+        let mut ids: Vec<NodeId> = self.marked.iter().copied().chain(self.selected).collect();
+        if !ids.contains(&id) {
+            ids = vec![id];
+        }
+        self.doc.top_level(&ids)
+    }
+
+    pub(crate) fn copy_layers(&mut self, ctx: &egui::Context) {
+        let Some(id) = self.selected else { return };
+        let nodes: Vec<Node> = self.targets(id).into_iter().filter_map(|i| self.doc.extract(i)).collect();
+        if nodes.is_empty() {
+            return;
+        }
+        // The system clipboard only reports a paste when it holds text.
+        ctx.copy_text(nodes.iter().map(|n| n.name.as_str()).collect::<Vec<_>>().join(", "));
+        self.status = format!("Copied {} layer(s).", nodes.len());
+        self.clipboard = Some((self.active, nodes));
+    }
+
+    pub(crate) fn paste_layers(&mut self) {
+        let Some((from, nodes)) = self.clipboard.clone() else { return };
+        let before = self.doc.clone();
+        let (parent, at) = match self.selected.and_then(|id| self.doc.locate(id)) {
+            Some((parent, i)) => (parent, Some(i + 1)),
+            None => (None, None),
+        };
+        let subtree = |d: &Document, ids: &[NodeId]| {
+            let mut all = Vec::new();
+            for n in ids.iter().filter_map(|i| d.find(*i)) {
+                op_core::collect_preorder(n, &mut all);
+            }
+            all
+        };
+        let mut old = Vec::new();
+        for n in &nodes {
+            op_core::collect_preorder(n, &mut old);
+        }
+        let ids = self.doc.insert_nodes(parent, at, nodes);
+        // Paint is kept per texture set and laid out on its UVs, so it only follows within one.
+        if from == self.active {
+            self.pending.push(PaintOp::CopyLayers(old.into_iter().zip(subtree(&self.doc, &ids)).collect()));
+        }
+        self.selected = ids.last().copied();
+        self.marked = ids.into_iter().collect();
+        self.record(before);
     }
 
     fn layer_toolbar(&mut self, ui: &mut egui::Ui) {
@@ -191,7 +258,58 @@ impl App {
     }
     fn apply_layer_act(&mut self, act: LayerAct) {
         match act {
-            LayerAct::Select(id) => self.selected = Some(id),
+            LayerAct::Select(id) => {
+                self.selected = Some(id);
+                self.marked.clear();
+            }
+            LayerAct::Toggle(id) => {
+                if self.marked.remove(&id) || self.selected == Some(id) {
+                    if self.selected == Some(id) {
+                        self.selected = self.marked.iter().next().copied();
+                    }
+                } else {
+                    self.marked.extend(self.selected.replace(id));
+                }
+            }
+            LayerAct::Range(id) => {
+                let rows = layer_dnd::rows(&self.doc.nodes, &|i| self.collapsed.contains(&i));
+                let at = |x: NodeId| rows.iter().position(|r| r.id == x);
+                if let (Some(a), Some(b)) = (self.selected.and_then(at), at(id)) {
+                    self.marked = rows[a.min(b)..=a.max(b)].iter().map(|r| r.id).collect();
+                } else {
+                    self.selected = Some(id);
+                }
+            }
+            LayerAct::Solo(id) => {
+                self.solo = (self.solo != Some(id)).then_some(id);
+                self.status = if self.solo.is_some() { "Showing one layer alone (Alt+click its eye to go back).".into() } else { String::new() };
+            }
+            // Needs the UI context for the system clipboard, so `layers_panel` handles it.
+            LayerAct::Copy(_) => {}
+            LayerAct::Paste => self.paste_layers(),
+            LayerAct::CopyMask(id) => self.mask_clip = self.doc.find(id).and_then(|n| n.mask.clone()).map(|m| (self.active, id, m)),
+            LayerAct::PasteMask(id) => {
+                if let Some((set, from, mask)) = self.mask_clip.clone() {
+                    if set == self.active {
+                        self.pending.push(PaintOp::CopyMask { from, to: id });
+                    }
+                    self.edit(|d| {
+                        if let Some(n) = d.find_mut(id) {
+                            n.mask = Some(mask);
+                        }
+                    });
+                }
+            }
+            LayerAct::Tag(id, tag) => {
+                let ids = self.targets(id);
+                self.edit(|d| {
+                    for id in ids {
+                        if let Some(n) = d.find_mut(id) {
+                            n.tag = tag;
+                        }
+                    }
+                });
+            }
             LayerAct::Visible(id, v) => self.edit(|d| {
                 if let Some(n) = d.find_mut(id) {
                     n.visible = v;
@@ -222,22 +340,31 @@ impl App {
             }
             LayerAct::Duplicate(id) => {
                 let before = self.doc.clone();
-                if let Some((copy, pairs)) = self.doc.duplicate(id) {
-                    self.pending.push(PaintOp::CopyLayers(pairs));
-                    self.selected = Some(copy);
-                    self.record(before);
+                for id in self.targets(id) {
+                    if let Some((copy, pairs)) = self.doc.duplicate(id) {
+                        self.pending.push(PaintOp::CopyLayers(pairs));
+                        self.selected = Some(copy);
+                    }
                 }
+                self.marked.clear();
+                self.record(before);
             }
             LayerAct::Delete(id) => {
+                let ids = self.targets(id);
                 self.edit(|d| {
-                    d.remove(id);
+                    for id in ids {
+                        d.remove(id);
+                    }
                 });
+                self.marked.clear();
                 self.fix_selection();
             }
             LayerAct::Wrap(id) => {
                 let before = self.doc.clone();
-                if let Some(g) = self.doc.wrap_in_group(id) {
+                let ids = self.targets(id);
+                if let Some(g) = self.doc.group_nodes(&ids) {
                     self.selected = Some(g);
+                    self.marked.clear();
                     self.record(before);
                 }
             }
@@ -277,6 +404,8 @@ fn layer_row(
     ui: &mut egui::Ui,
     doc: &Document,
     selected: Option<NodeId>,
+    marked: &std::collections::HashSet<NodeId>,
+    solo: Option<NodeId>,
     renaming: &mut Option<(NodeId, String)>,
     thumbs: &std::collections::HashMap<(NodeId, bool), egui::TextureHandle>,
     tex_thumbs: &std::collections::HashMap<String, egui::TextureHandle>,
@@ -288,7 +417,7 @@ fn layer_row(
 ) -> Option<Drop> {
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), egui::Sense::click_and_drag());
-    let selected = selected == Some(node.id);
+    let selected = selected == Some(node.id) || marked.contains(&node.id);
     rects.push((node.id, rect));
     let p = ui.painter_at(rect);
 
@@ -308,7 +437,11 @@ fn layer_row(
             egui::StrokeKind::Inside,
         );
     }
-    let dim = !node.visible;
+    if node.tag > 0 {
+        let stripe = egui::Rect::from_min_size(rect.left_top() + egui::vec2(0.0, 1.0), egui::vec2(4.0, rect.height() - 2.0));
+        p.rect_filled(stripe, 0.0, tag_color(node.tag));
+    }
+    let dim = !node.visible || solo.is_some_and(|s| !doc.is_within(s, node.id) && !doc.is_within(node.id, s));
     let text = if dim { theme::text_dim() } else { theme::text_strong() };
 
     // Visibility eye.
@@ -317,12 +450,12 @@ fn layer_row(
     p.text(
         eye.center(),
         egui::Align2::CENTER_CENTER,
-        if node.visible { ph::EYE } else { ph::EYE_SLASH },
+        if solo == Some(node.id) { ph::EYEGLASSES } else if node.visible { ph::EYE } else { ph::EYE_SLASH },
         egui::FontId::proportional(15.0),
         if node.visible { theme::text() } else { theme::text_dim() },
     );
-    if eye_resp.on_hover_text("Show or hide").clicked() {
-        acts.push(LayerAct::Visible(node.id, !node.visible));
+    if eye_resp.on_hover_text("Show or hide (Alt+click: show this layer alone)").clicked() {
+        acts.push(if ui.input(|i| i.modifiers.alt) { LayerAct::Solo(node.id) } else { LayerAct::Visible(node.id, !node.visible) });
     }
 
     // Fold caret for groups, then the indent.
@@ -398,7 +531,14 @@ fn layer_row(
 
     // Interaction.
     if resp.clicked() {
-        acts.push(LayerAct::Select(node.id));
+        let m = ui.input(|i| i.modifiers);
+        acts.push(if m.command {
+            LayerAct::Toggle(node.id)
+        } else if m.shift {
+            LayerAct::Range(node.id)
+        } else {
+            LayerAct::Select(node.id)
+        });
     }
     if resp.double_clicked() {
         acts.push(LayerAct::BeginRename(node.id));
@@ -451,18 +591,39 @@ fn layer_menu(ui: &mut egui::Ui, node: &Node, acts: &mut Vec<LayerAct>) {
     item(ui, "Rename", LayerAct::BeginRename(id));
     item(ui, "Duplicate", LayerAct::Duplicate(id));
     item(ui, "Group", LayerAct::Wrap(id));
+    item(ui, "Copy", LayerAct::Copy(id));
+    item(ui, "Paste above", LayerAct::Paste);
+    item(ui, "Show alone / show all", LayerAct::Solo(id));
     ui.separator();
     item(ui, "Move up", LayerAct::MoveUp(id));
     item(ui, "Move down", LayerAct::MoveDown(id));
     ui.separator();
     if node.mask.is_some() {
+        item(ui, "Copy mask", LayerAct::CopyMask(id));
+        item(ui, "Paste mask", LayerAct::PasteMask(id));
         item(ui, "Remove mask", LayerAct::RemoveMask(id));
     } else {
+        item(ui, "Paste mask", LayerAct::PasteMask(id));
         item(ui, "Add white mask", LayerAct::AddMask(id, true));
         item(ui, "Add black mask", LayerAct::AddMask(id, false));
     }
     ui.separator();
     item(ui, "Delete", LayerAct::Delete(id));
+    ui.separator();
+    ui.horizontal(|ui| {
+        for tag in 0..=op_core::COLOR_TAGS {
+            let (icon, color) = if tag == 0 { (ph::PROHIBIT, theme::text_dim()) } else { (ph::SQUARE, tag_color(tag)) };
+            if ui.button(egui::RichText::new(icon).color(color).background_color(if tag == 0 { egui::Color32::TRANSPARENT } else { color })).on_hover_text("Color tag").clicked() {
+                acts.push(LayerAct::Tag(id, tag));
+                ui.close();
+            }
+        }
+    });
+}
+
+fn tag_color(tag: u8) -> egui::Color32 {
+    let [r, g, b] = [[0xd9, 0x4a, 0x4a], [0xe0, 0x8c, 0x3a], [0xd9, 0xc4, 0x3f], [0x58, 0xb3, 0x5c], [0x45, 0x8c, 0xd9], [0x9a, 0x63, 0xd1]][usize::from(tag.clamp(1, op_core::COLOR_TAGS)) - 1];
+    egui::Color32::from_rgb(r, g, b)
 }
 
 /// A small flat toolbar button.
