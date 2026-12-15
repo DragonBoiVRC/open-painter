@@ -27,6 +27,7 @@ pub(crate) struct SavedExport {
     padding: Option<u32>,
     file_type: Option<FileFormat>,
     bit_depth: Option<BitDepth>,
+    model: bool,
 }
 
 impl SavedExport {
@@ -52,6 +53,7 @@ impl ExportUi {
             self.padding = p.min(64);
         }
         self.file_type = saved.file_type;
+        self.model = saved.model;
         self.bit_depth = saved.bit_depth.filter(|d| depths_for(self.file_type).contains(d));
     }
 }
@@ -366,6 +368,10 @@ impl App {
                 ui.add(egui::TextEdit::singleline(&mut self.export.set_name).desired_width(w));
             });
         }
+        form_row(ui, "3D model", |ui, _| {
+            ui.checkbox(&mut self.export.model, "Also write a textured glTF model")
+                .on_hover_text("A .gltf and .bin beside the textures, using glTF Metallic-Roughness textures. Not available with UV tiles.");
+        });
         ui.add_space(6.0);
         ui.weak("Edge padding (dilation) extends colours past the UV borders so mip-maps and filtering don't show seams.");
         self.export_notes(ui);
@@ -589,6 +595,7 @@ impl App {
             padding: Some(self.export.padding),
             file_type: self.export.file_type,
             bit_depth: self.export.bit_depth,
+            model: self.export.model,
         };
         let path = files::export_settings_path();
         let result = path

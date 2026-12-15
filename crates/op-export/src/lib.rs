@@ -1,12 +1,14 @@
 //! Texture export: turn the composited channels of a texture set into image files
 //! according to an export preset. Pure CPU, no GPU or UI.
 
+mod gltf;
 mod import;
 mod preset;
 mod spexp;
 mod template;
 mod uv;
 
+pub use gltf::{write_gltf, GltfSet};
 pub use import::{import_spexp, ImportError, ImportedPreset};
 pub use preset::{builtin_presets, BitDepth, ChannelSrc, ColorMap, Comp, ExportPreset, FileFormat, MapSpec};
 pub use spexp::{decode_spexp, MapId, SpexpChannel, SpexpError, SpexpMap, SpexpPreset};
@@ -581,14 +583,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut d = data(2, [0.5; 3], 0.25, 0.75);
         let out = export(&preset("glTF Metallic-Roughness"), &d, &ctx(dir.path())).unwrap();
-        assert_eq!(out.notes.len(), 1, "AO was not baked, the user must be told: {:?}", out.notes);
+        assert!(out.notes.iter().any(|n| n.starts_with("Ambient occlusion")), "AO was not baked, the user must be told: {:?}", out.notes);
         let mr = image::open(dir.path().join("proj_set_MetallicRoughness.png")).unwrap().to_rgb8();
         // glTF: R = occlusion (white default), G = roughness, B = metalness.
         assert_eq!(mr.get_pixel(0, 0).0, [255, (0.75f32 * 255.0).round() as u8, (0.25f32 * 255.0).round() as u8]);
 
         d.set_baked(MeshMap::AmbientOcclusion, BakedMap::filled(2, 1, [0.5; 3])).unwrap();
         let out = export(&preset("glTF Metallic-Roughness"), &d, &ctx(dir.path())).unwrap();
-        assert!(out.notes.is_empty());
+        assert!(!out.notes.iter().any(|n| n.starts_with("Ambient occlusion")), "{:?}", out.notes);
         let mr = image::open(dir.path().join("proj_set_MetallicRoughness.png")).unwrap().to_rgb8();
         assert_eq!(mr.get_pixel(1, 1).0[0], 128, "baked AO lands in the red channel");
     }

@@ -202,6 +202,8 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             maps: vec![
                 png8("$project_$textureSet_BaseColor(.$udim)", &color, true),
                 png8("$project_$textureSet_MetallicRoughness(.$udim)", &orm, false),
+                // glTF normal maps are OpenGL style.
+                png8("$project_$textureSet_Normal(.$udim)", &[Normal { directx: false, comp: Comp::R }, Normal { directx: false, comp: Comp::G }, Normal { directx: false, comp: Comp::B }], false),
                 png8("$project_$textureSet_Emissive(.$udim)", &emissive, true),
             ],
         },

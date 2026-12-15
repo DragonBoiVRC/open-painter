@@ -56,7 +56,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("undo", "Undo the last edit or stroke."),
     ("redo", "Redo."),
     ("bake", "{maps?: [ao, curvature, thickness, normal, position, id, world_normal, height, bent_normals, opacity], samples?, size?}: bake the active set; poll `status`."),
-    ("export", "{dir, preset?: name, padding?}: export the textures of every set; poll `status`."),
+    ("export", "{dir, preset?: name, padding?, model?: true also writes a textured .gltf}: export the textures of every set; poll `status`."),
 ];
 
 pub fn serve(port: u16, ctx: egui::Context) -> std::io::Result<Receiver<Request>> {
@@ -523,6 +523,7 @@ impl App {
                     self.export.padding = (n as u32).min(256);
                 }
                 self.export.skip_sets.clear();
+                self.export.model = p.get("model").and_then(Value::as_bool).unwrap_or(false);
                 self.start_export();
                 Ok(json!(self.status))
             }

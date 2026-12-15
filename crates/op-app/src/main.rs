@@ -383,6 +383,7 @@ struct NewProject {
 
 /// One texture set's pixels, read back and ready for the export thread.
 struct ExportJob {
+    set: usize,
     name: String,
     /// UDIM number of the tile, when the set has UV tiles.
     udim: Option<u32>,
@@ -395,6 +396,8 @@ struct ExportJob {
 }
 
 struct ExportUi {
+    /// Also write a glTF model that uses the textures.
+    model: bool,
     open: bool,
     tab: export_ui::ExportTab,
     /// Sidebar selection: None is "Global settings", Some(i) is texture set i.
@@ -875,6 +878,7 @@ impl App {
             presets,
             preset_warnings,
             export: ExportUi {
+                model: false,
                 open: false,
                 tab: Default::default(),
                 sel: None,
@@ -1295,6 +1299,7 @@ impl App {
                     let mesh = if self.udim { self.mesh.extract_tile(i, paint.tile) } else { self.mesh.extract_set(i) };
                     let Some(mesh) = mesh else { continue };
                     jobs.push(ExportJob {
+                        set: i,
                         name: name.clone(),
                         udim: self.udim.then(|| paint.tile.udim()),
                         size: paint.size(),
@@ -1310,6 +1315,19 @@ impl App {
             }
         }
         let dir = PathBuf::from(&self.export.dir);
+        // The model needs its own preset's textures, whatever preset was picked.
+        let model = self.export.model.then(|| {
+            let preset = op_export::builtin_presets().into_iter().find(|p| p.name == "glTF Metallic-Roughness").expect("built in");
+            let mut mesh = self.mesh.clone();
+            mesh.sets = mesh.set_ranges();
+            // Sets left out of the export are left out of the model.
+            for (i, range) in mesh.sets.iter_mut().enumerate() {
+                if !chosen.contains(&i) {
+                    range.index_count = 0;
+                }
+            }
+            (preset, mesh, self.udim)
+        });
         let (project, padding) = (self.project_name(), self.export.padding);
         let mesh_name = self.mesh_name.clone();
         let (tx, rx) = mpsc::channel();
@@ -1320,6 +1338,7 @@ impl App {
         std::thread::spawn(move || {
             let result = (|| -> Result<ExportOutcome, String> {
                 let mut total = ExportOutcome::default();
+                let mut model_sets = Vec::new();
                 for job in jobs {
                     let [base, metal, rough, height, layer_normal, emissive, opacity] = &job.planes;
                     let size = job.size;
@@ -1351,8 +1370,21 @@ impl App {
                         None => job.name.clone(),
                     };
                     let outcome = op_export::export(&preset, &data, &ctx).map_err(|e| format!("{label}: {e}"))?;
+                    if let Some((gltf, _, false)) = &model {
+                        let wrote = if *gltf == preset { outcome.files.clone() } else {
+                            let written = op_export::export(gltf, &data, &ctx).map_err(|e| format!("{label}: {e}"))?.files;
+                            total.files.extend(written.clone());
+                            written
+                        };
+                        model_sets.push(op_export::GltfSet { set: job.set, files: wrote });
+                    }
                     total.files.extend(outcome.files);
                     total.notes.extend(outcome.notes.into_iter().chain(notes).map(|n| format!("{label}: {n}")));
+                }
+                match &model {
+                    Some((_, mesh, false)) => total.files.extend(op_export::write_gltf(&dir, &project, mesh, &model_sets).map_err(|e| e.to_string())?),
+                    Some(_) => total.notes.push("No glTF model: it cannot use UV tiles.".into()),
+                    None => {}
                 }
                 Ok(total)
             })();
