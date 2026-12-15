@@ -21,6 +21,7 @@ baked mesh maps, height-to-normal painting, UDIM tiles and export presets.
 - Imported textures (Base Color, Normal, Height, ...) dragged from the shelf onto a fill layer's channel slots.
 - Brush shapes, rotation, jitter and mirror symmetry; HDRI or procedural environment lighting, wireframe,
   anti-aliasing and single-channel views.
+- History panel, rebindable shortcuts, radial symmetry, and textured glTF model export.
 - Dockable interface; the layout is remembered.
 - Agent control: a JSON channel (`op-app --control`) and an MCP server (`op-cli mcp`); see [docs/08-agent-control.md](docs/08-agent-control.md).
 

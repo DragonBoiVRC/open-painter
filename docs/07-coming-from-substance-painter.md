@@ -85,4 +85,11 @@ maps what you know onto what is here, and says plainly what is not here yet.
 - View: bloom, sharpen, vignette and grain (Display Settings, Look), saved camera positions per model, and a path-traced render preview (View > Render preview, F10; CPU, refines in the background, can be saved as PNG).
 - Interface: four brightness levels and seven accent colours (Window > Appearance), a start window, and an estimate of GPU memory in the status bar. Empty paint layers take no GPU memory until you paint on them.
 - Agents: `op-app --control <port>` and `op-cli mcp` let scripts and AI agents drive the program; see docs/08-agent-control.md.
-- Not here yet: more PBR channels (clear coat, sheen, anisotropy, subsurface, transmission, ambient occlusion and specular level as paintable channels), depth of field and displacement in the viewport, a shortcut editor, translations, COLLADA, USD and Alembic import, slope blur and gradient map filters, and a scripting API beyond the control channel.
+- More filters: Gradient map, Color balance, Clamp, Replace color, High pass, Glow, Bevel, Slope blur and Directional warp.
+- Blend modes: 29, including linear, vivid and pin light, hard mix, signed add, the inverse modes and value.
+- Layers: Ctrl or Shift click picks several (delete, duplicate, group and tag them together); Ctrl+C / Ctrl+V copy layers, also into another texture set (painted pixels follow only within a set, as UVs differ); copy and paste masks; color tags; Alt+click an eye to show one layer alone.
+- History panel: click any edit to go back or forward to it.
+- Radial symmetry (Properties - Brush, "Radial copies") and saved smart masks (Shelf > Smart masks; painted strokes are not included).
+- Export: "Also write a textured glTF model" writes a .gltf and .bin beside the textures (not with UV tiles).
+- Keys: Help > Keyboard shortcuts rebinds them.
+- Not here yet: more PBR channels (clear coat, sheen, anisotropy, subsurface, transmission, ambient occlusion and specular level as paintable channels), depth of field and displacement in the viewport, translations, COLLADA, USD and Alembic import, pick-a-layer-on-the-model, instance layers, folder flattening, and a scripting API beyond the control channel.
