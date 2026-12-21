@@ -58,9 +58,10 @@ pub fn write_gltf(dir: &Path, name: &str, mesh: &Mesh, sets: &[GltfSet]) -> Resu
         accessors.push(json!({"bufferView": views.len() - 1, "componentType": 5125, "count": range.index_count, "type": "SCALAR"}));
         let mut material = json!({"name": range.name, "pbrMetallicRoughness": {}});
         for file in sets.iter().filter(|s| s.set == i).flat_map(|s| &s.files) {
+            let Some(rel) = file.strip_prefix(dir).unwrap_or(file).to_str().map(|r| r.replace('\\', "/")) else { continue };
             let Some(file) = file.file_name().and_then(|f| f.to_str()) else { continue };
             let mut texture = |m: &mut Value| {
-                images.push(json!({"uri": uri(file)}));
+                images.push(json!({"uri": rel.split('/').map(uri).collect::<Vec<_>>().join("/")}));
                 *m = json!({"index": images.len() - 1});
             };
             if file.contains("_BaseColor") {
@@ -115,11 +116,12 @@ mod tests {
     fn a_written_model_loads_back_with_its_textures_named() {
         let dir = tempfile::tempdir().unwrap();
         let mesh = Mesh::uv_sphere(1.0, 16, 8);
-        image::RgbImage::new(2, 2).save(dir.path().join("my model_BaseColor.png")).unwrap();
-        let sets = [GltfSet { set: 0, files: vec![dir.path().join("my model_BaseColor.png")] }];
+        std::fs::create_dir(dir.path().join("mat")).unwrap();
+        image::RgbImage::new(2, 2).save(dir.path().join("mat/my model_BaseColor.png")).unwrap();
+        let sets = [GltfSet { set: 0, files: vec![dir.path().join("mat/my model_BaseColor.png")] }];
         let [gltf, _] = write_gltf(dir.path(), "my model", &mesh, &sets).unwrap();
         let text = std::fs::read_to_string(&gltf).unwrap();
-        assert!(text.contains("my%20model_BaseColor.png") && text.contains("baseColorTexture"));
+        assert!(text.contains("mat/my%20model_BaseColor.png") && text.contains("baseColorTexture"));
         let back = Mesh::load_gltf(&gltf).unwrap();
         assert_eq!(back.indices.len(), mesh.indices.len());
         assert_eq!(back.set_ranges().len(), 1);

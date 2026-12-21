@@ -428,6 +428,12 @@ fn write_map(
     }
 }
 
+/// Folder name for one texture set's files: the set's name made safe for any file system.
+pub fn set_folder(texture_set: &str) -> String {
+    let name = template::sanitize(texture_set.trim());
+    if name.trim().is_empty() { "material".into() } else { name }
+}
+
 /// Write every map of `preset` into `ctx.out_dir`.
 pub fn export(preset: &ExportPreset, data: &TextureSetData, ctx: &ExportContext) -> Result<ExportOutcome, ExportError> {
     preset.validate()?;

@@ -34,7 +34,7 @@ fn value<'a>(name: &str, v: &Vars<'a>) -> std::borrow::Cow<'a, str> {
 /// Make a substituted value safe inside a file name: only plain characters survive, runs of
 /// dots collapse to one underscore (so `..` can never appear), and a leading dot is removed.
 /// A single dot inside a name (`my.project v1.2`) is kept.
-fn sanitize(s: &str) -> String {
+pub(crate) fn sanitize(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut dots = 0;
     for c in s.chars() {

@@ -1386,7 +1386,8 @@ impl App {
                     if padding > 0 {
                         data.dilate(&op_export::uv_coverage(&job.mesh, size), padding);
                     }
-                    let ctx = ExportContext { project: &project, texture_set: &job.name, mesh: &mesh_name, out_dir: &dir, udim: job.udim };
+                    let set_dir = dir.join(op_export::set_folder(&job.name));
+                    let ctx = ExportContext { project: &project, texture_set: &job.name, mesh: &mesh_name, out_dir: &set_dir, udim: job.udim };
                     let label = match job.udim {
                         Some(n) => format!("{} ({n})", job.name),
                         None => job.name.clone(),
