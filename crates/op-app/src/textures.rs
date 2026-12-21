@@ -33,6 +33,8 @@ pub struct ImportItem {
 pub struct TextureImport {
     pub items: Vec<ImportItem>,
     pub into_selected: bool,
+    /// Make one new fill layer per base color file; the other channels are copied onto each.
+    pub per_base: bool,
     /// Keep the files in the shared library (every project) instead of only in this project.
     pub global: bool,
 }
@@ -230,7 +232,7 @@ impl App {
             .collect();
         if !items.is_empty() {
             let into_selected = self.selected_fill().is_some();
-            self.texture_import = Some(TextureImport { items, into_selected, global: self.import_global });
+            self.texture_import = Some(TextureImport { items, into_selected, per_base: false, global: self.import_global });
         }
     }
 
@@ -247,6 +249,20 @@ impl App {
             .filter_map(|i| i.slot.map(|s| (s, TexRef { flip_green: s == Slot::Normal && i.flip_green, ..TexRef::new(&i.id) })))
             .collect();
         if chosen.is_empty() {
+            return;
+        }
+        let bases: Vec<&(Slot, TexRef)> = chosen.iter().filter(|(s, _)| *s == Slot::BaseColor).collect();
+        if imp.per_base && bases.len() > 1 {
+            let others: Vec<&(Slot, TexRef)> = chosen.iter().filter(|(s, _)| *s != Slot::BaseColor).collect();
+            for (s, base) in bases {
+                let mut f = FillParams::default();
+                for (s, tex) in others.iter().map(|o| (&o.0, &o.1)).chain([(s, base)]) {
+                    f.maps.set(*s, Some(tex.clone()));
+                }
+                let name = self.texture(&base.id).map_or("Base color".to_string(), |a| a.name.rsplit_once('.').map_or(a.name.clone(), |(n, _)| n.to_string()));
+                self.add_node(&name, NodeKind::Fill(f));
+            }
+            self.status = format!("Made {} layers, one per base color.", chosen.iter().filter(|(s, _)| *s == Slot::BaseColor).count());
             return;
         }
         match self.selected_fill().filter(|_| imp.into_selected) {
@@ -299,14 +315,21 @@ impl App {
             for s in imp.items.iter().filter_map(|i| i.slot) {
                 *counts.entry(s).or_insert(0) += 1;
             }
-            if counts.values().any(|c| *c > 1) {
+            let bases = counts.get(&Slot::BaseColor).copied().unwrap_or(0);
+            if bases > 1 {
+                ui.checkbox(&mut imp.per_base, "One new layer per base color").on_hover_text("Each base color file gets its own fill layer; normal, roughness and the other channels are copied onto every one.");
+            }
+            let per_base = imp.per_base && bases > 1;
+            if counts.iter().any(|(s, c)| *c > 1 && !(per_base && *s == Slot::BaseColor)) {
                 ui.colored_label(ui.visuals().warn_fg_color, "Two files share a channel; the last one in the list wins.");
             }
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label("Apply to:");
-                ui.radio_value(&mut imp.into_selected, false, "New fill layer");
-                ui.add_enabled_ui(has_selected, |ui| ui.radio_value(&mut imp.into_selected, true, "Selected fill layer"));
+            ui.add_enabled_ui(!per_base, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Apply to:");
+                    ui.radio_value(&mut imp.into_selected, false, "New fill layer");
+                    ui.add_enabled_ui(has_selected, |ui| ui.radio_value(&mut imp.into_selected, true, "Selected fill layer"));
+                });
             });
             ui.horizontal(|ui| {
                 ui.label("Import to:");
