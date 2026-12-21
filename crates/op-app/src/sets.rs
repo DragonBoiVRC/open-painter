@@ -348,7 +348,7 @@ impl App {
 
     /// Queue the pending paint operations for the active set, so a switch cannot send them to
     /// another set's textures.
-    fn flush_pending(&mut self) {
+    pub(crate) fn flush_pending(&mut self) {
         if !self.pending.is_empty() {
             let ops = std::mem::take(&mut self.pending);
             self.enqueue(SetBatch { tile: None, set: self.active, doc: self.doc.clone(), ops });
@@ -604,7 +604,7 @@ impl App {
         self.enforce_budgets(set);
     }
 
-    fn flush_gpu(&self) {
+    pub(crate) fn flush_gpu(&self) {
         if let Some(gpu) = self.render_state.renderer.write().callback_resources.get_mut::<ViewportGpu>() {
             gpu.flush_queue(&self.render_state.device, &self.render_state.queue);
         }

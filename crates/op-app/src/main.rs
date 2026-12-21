@@ -527,7 +527,8 @@ struct App {
     /// Show only this layer on screen (never saved or exported).
     solo: Option<NodeId>,
     /// Copied layers, and the texture set they came from (paint follows only within it).
-    clipboard: Option<(usize, Vec<op_core::Node>)>,
+    /// (set, layers, their painted pixels and the resolution those were read at)
+    clipboard: Option<(usize, Vec<op_core::Node>, Vec<op_project::TextureBlob>, u32)>,
     mask_clip: Option<(usize, NodeId, Mask)>,
     /// Texture sets other than the active one (the active set's slot is `None`; its state is in the fields above).
     parked: Vec<Option<sets::SetState>>,

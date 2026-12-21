@@ -150,6 +150,8 @@ pub enum PaintOp {
     /// Copy each (source, destination) node's paint and mask pixels (layer duplication). The
     /// destinations already exist in the document; missing sources are skipped.
     CopyLayers(Vec<(NodeId, NodeId)>),
+    /// Write saved pixels into existing layers without resetting the rest (paste from another set).
+    LoadLayers(Vec<TextureBlob>),
     /// Copy one layer's painted mask onto another's.
     CopyMask { from: NodeId, to: NodeId },
     /// The baked tangent-space normal map of this set as RGBA8 (`None` removes it). It is combined
@@ -1696,6 +1698,15 @@ impl PaintGpu {
                             }
                         }
                         self.store.insert(*from, src);
+                    }
+                    dirty = true;
+                }
+                PaintOp::LoadLayers(blobs) => {
+                    for b in blobs {
+                        if b.kind != BlobKind::Mask {
+                            self.ensure_content(device, b.node);
+                        }
+                        self.upload(device, encoder, b);
                     }
                     dirty = true;
                 }

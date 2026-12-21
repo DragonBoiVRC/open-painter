@@ -180,11 +180,27 @@ impl App {
         // The system clipboard only reports a paste when it holds text.
         ctx.copy_text(nodes.iter().map(|n| n.name.as_str()).collect::<Vec<_>>().join(", "));
         self.status = format!("Copied {} layer(s).", nodes.len());
-        self.clipboard = Some((self.active, nodes));
+        // Read the painted pixels now, while this set's textures are the live ones, so the layers can
+        // be pasted into another set.
+        self.flush_pending();
+        self.flush_gpu();
+        let mut picked = self.doc.clone();
+        picked.nodes = nodes.clone();
+        let blobs = {
+            let renderer = self.render_state.renderer.read();
+            renderer
+                .callback_resources
+                .get::<crate::viewport::ViewportGpu>()
+                .and_then(|g| g.sets.get(self.active))
+                .and_then(|u| u.tiles.first())
+                .map(|p| p.capture_blobs(&self.render_state.device, &self.render_state.queue, &picked))
+                .unwrap_or_default()
+        };
+        self.clipboard = Some((self.active, nodes, blobs, self.tex_size));
     }
 
     pub(crate) fn paste_layers(&mut self) {
-        let Some((from, nodes)) = self.clipboard.clone() else { return };
+        let Some((from, nodes, blobs, size)) = self.clipboard.clone() else { return };
         let before = self.doc.clone();
         let (parent, at) = match self.selected.and_then(|id| self.doc.locate(id)) {
             Some((parent, i)) => (parent, Some(i + 1)),
@@ -202,9 +218,16 @@ impl App {
             op_core::collect_preorder(n, &mut old);
         }
         let ids = self.doc.insert_nodes(parent, at, nodes);
-        // Paint is kept per texture set and laid out on its UVs, so it only follows within one.
+        // Paint is laid out on its set's UVs: across sets it lands as-is, which fits sets sharing a UV layout.
+        let pairs: Vec<(NodeId, NodeId)> = old.into_iter().zip(subtree(&self.doc, &ids)).collect();
         if from == self.active {
-            self.pending.push(PaintOp::CopyLayers(old.into_iter().zip(subtree(&self.doc, &ids)).collect()));
+            self.pending.push(PaintOp::CopyLayers(pairs));
+        } else if size == self.tex_size {
+            let map: std::collections::HashMap<NodeId, NodeId> = pairs.into_iter().collect();
+            let moved = blobs.into_iter().filter_map(|b| Some(op_project::TextureBlob { node: *map.get(&b.node)?, ..b })).collect();
+            self.pending.push(PaintOp::LoadLayers(moved));
+        } else if !blobs.is_empty() {
+            self.status = "Pasted the layers, but not their paint: the sets have different resolutions.".into();
         }
         self.selected = ids.last().copied();
         self.marked = ids.into_iter().collect();
