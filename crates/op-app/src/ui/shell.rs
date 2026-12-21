@@ -319,10 +319,10 @@ impl App {
                     ui.add_space(6.0);
                     ui.separator();
                     ui.add_space(6.0);
-                    if tool_button(ui, ph::STACK_SIMPLE, "Paint on the layer's content", self.target == crate::Target::Content).clicked() {
+                    if tool_button(ui, ph::STACK_SIMPLE, "Paint on the layer's content", self.effective_target() == crate::Target::Content).clicked() {
                         self.target = crate::Target::Content;
                     }
-                    if tool_button(ui, ph::CIRCLE_HALF, "Paint on the layer's mask", self.target == crate::Target::Mask).clicked() {
+                    if tool_button(ui, ph::CIRCLE_HALF, "Paint on the layer's mask", self.effective_target() == crate::Target::Mask).clicked() {
                         self.target = crate::Target::Mask;
                     }
                     ui.add_space(6.0);

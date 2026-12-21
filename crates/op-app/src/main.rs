@@ -1873,13 +1873,23 @@ impl App {
 
     // ---- painting ------------------------------------------------------------------
 
+    /// The "Paint on" setting as the brush sees it: groups and fill layers hold no paint, so with a
+    /// mask on them "layer content" means the mask.
+    pub(crate) fn effective_target(&self) -> Target {
+        let node = self.selected.and_then(|id| self.doc.find(id));
+        match node {
+            Some(n) if self.target == Target::Content && !matches!(n.kind, NodeKind::Paint) && n.mask.is_some() => Target::Mask,
+            _ => self.target,
+        }
+    }
+
     /// The layer and channel set the brush would write to right now.
     fn paint_target(&self) -> Result<(NodeId, Target), &'static str> {
         if self.quick_edit {
             return Ok((paint::QUICK_ID, Target::Mask));
         }
         let node = self.selected.and_then(|id| self.doc.find(id)).ok_or("Select a layer to paint on")?;
-        match self.target {
+        match self.effective_target() {
             Target::Mask if node.mask.as_ref().is_some_and(|m| m.generator.is_some()) => {
                 Err("This mask is generated from baked maps: use 'Freeze' to make it paintable")
             }

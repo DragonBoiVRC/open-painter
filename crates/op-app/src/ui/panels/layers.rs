@@ -15,6 +15,8 @@ const THUMB: f32 = 28.0;
 /// Everything a row can ask for; applied after the list is drawn so drawing never edits the document.
 enum LayerAct {
     Select(NodeId),
+    /// Select a layer and choose whether the brush paints its content or its mask.
+    SelectTarget(NodeId, crate::Target),
     Toggle(NodeId),
     Range(NodeId),
     Solo(NodeId),
@@ -285,6 +287,11 @@ impl App {
                 self.selected = Some(id);
                 self.marked.clear();
             }
+            LayerAct::SelectTarget(id, target) => {
+                self.selected = Some(id);
+                self.marked.clear();
+                self.target = target;
+            }
             LayerAct::Toggle(id) => {
                 if self.marked.remove(&id) || self.selected == Some(id) {
                     if self.selected == Some(id) {
@@ -502,10 +509,12 @@ fn layer_row(
     // Thumbnails.
     let thumb = egui::Rect::from_min_size(egui::pos2(x, rect.center().y - THUMB / 2.0), egui::vec2(THUMB, THUMB));
     paint_thumb(&p, thumb, node, dim, thumbs.get(&(node.id, false)), tex_thumbs);
+    thumb_clicked(ui, thumb, resp.id.with("content"), "Paint on this layer's content", node.id, crate::Target::Content, acts);
     x += THUMB + 4.0;
     if let Some(mask) = &node.mask {
         let m = egui::Rect::from_min_size(egui::pos2(x, rect.center().y - THUMB / 2.0), egui::vec2(THUMB, THUMB));
         paint_mask_thumb(&p, m, mask, dim, thumbs.get(&(node.id, true)));
+        thumb_clicked(ui, m, resp.id.with("mask"), "Paint on this layer's mask", node.id, crate::Target::Mask, acts);
         x += THUMB + 4.0;
     }
     x += 4.0;
@@ -826,4 +835,15 @@ fn paint_mask_thumb(p: &egui::Painter, rect: egui::Rect, mask: &Mask, dim: bool,
         egui::Stroke::new(1.0, if mask.enabled { theme::border() } else { theme::danger() }),
         egui::StrokeKind::Outside,
     );
+}
+
+/// A thumbnail click picks what the brush paints; Ctrl/Shift keep their row meaning (mark, range).
+fn thumb_clicked(ui: &mut egui::Ui, rect: egui::Rect, id: egui::Id, tip: &str, node: NodeId, target: crate::Target, acts: &mut Vec<LayerAct>) {
+    let r = ui.interact(rect, id, egui::Sense::click()).on_hover_text(tip);
+    if r.double_clicked() {
+        acts.push(LayerAct::BeginRename(node));
+    } else if r.clicked() {
+        let m = ui.input(|i| i.modifiers);
+        acts.push(if m.command { LayerAct::Toggle(node) } else if m.shift { LayerAct::Range(node) } else { LayerAct::SelectTarget(node, target) });
+    }
 }

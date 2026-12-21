@@ -194,7 +194,7 @@ impl App {
                 "layers": self.doc.nodes.iter().map(|n| node_json(n, self.selected)).collect::<Vec<_>>(),
                 "gpu_bytes": self.render_state.renderer.read().callback_resources.get::<ViewportGpu>().map_or(0, |g| g.memory_bytes()),
                 "selected": self.selected, "tool": if self.tool == Tool::Erase { "erase" } else { "paint" },
-                "paint_on": if self.target == Target::Mask { "mask" } else { "content" },
+                "paint_on": if self.effective_target() == Target::Mask { "mask" } else { "content" },
                 "images": self.assets.iter().map(|a| json!({"id": a.id, "name": a.name})).collect::<Vec<_>>(),
                 "presets": self.presets.iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
                 "status": self.status,

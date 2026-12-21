@@ -291,10 +291,12 @@ impl App {
         ui.separator();
         ui.label("Paint on:");
         ui.horizontal(|ui| {
-            ui.radio_value(&mut self.target, Target::Content, "Layer content");
-            ui.radio_value(&mut self.target, Target::Mask, "Mask");
+            let mut t = self.effective_target();
+            if ui.radio_value(&mut t, Target::Content, "Layer content").changed() | ui.radio_value(&mut t, Target::Mask, "Mask").changed() {
+                self.target = t;
+            }
         });
-        if self.target == Target::Mask {
+        if self.effective_target() == Target::Mask {
             let mut v = self.mask_paint_value(false);
             ui.horizontal(|ui| {
                 if ui
