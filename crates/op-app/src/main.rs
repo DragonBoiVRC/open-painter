@@ -5,6 +5,8 @@ mod composite;
 mod decal;
 mod control;
 mod history;
+mod undo;
+pub(crate) use undo::Hist;
 mod keys;
 mod envmap;
 mod export_ui;
@@ -344,13 +346,6 @@ struct LineAnchor {
     layer: NodeId,
     target: Target,
     camera: [f32; 6],
-}
-
-/// One undoable step. Structure edits store both document states; stroke steps are
-/// kept on the GPU (texture snapshots) and only counted here, in order.
-enum Hist {
-    Doc { before: Document, after: Document },
-    Stroke,
 }
 
 /// Actions that would discard unsaved work, held until the user confirms.
@@ -1741,133 +1736,6 @@ impl App {
         let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, json));
         if written.is_ok() {
             self.display_saved = Some(now);
-        }
-    }
-
-    // ---- history -------------------------------------------------------------------
-
-    fn clear_redo(&mut self) {
-        if !self.redo.is_empty() {
-            self.redo.clear();
-            self.pending.push(PaintOp::DropRedo);
-        }
-        self.drop_other_redo();
-    }
-
-    fn push_hist(&mut self, h: Hist) {
-        self.undo.push(h);
-        self.hist_order.push(self.active);
-        if self.undo.len() > MAX_HISTORY {
-            self.undo.remove(0);
-            // The oldest entry of this set is the first one in the order list that names it.
-            if let Some(at) = self.hist_order.iter().position(|s| *s == self.active) {
-                self.hist_order.remove(at);
-            }
-        }
-        self.clear_redo();
-        self.modified = true;
-    }
-
-    /// Tell the GPU which node ids history may still resurrect, so it can free the rest.
-    fn send_gc(&mut self) {
-        let mut keep = self.doc.ids();
-        for h in self.undo.iter().chain(&self.redo) {
-            if let Hist::Doc { before, after } = h {
-                keep.extend(before.ids());
-                keep.extend(after.ids());
-            }
-        }
-        keep.sort_unstable();
-        keep.dedup();
-        self.pending.push(PaintOp::Gc(keep));
-    }
-
-    /// Record a structural edit that already happened (`before` is the state prior to it).
-    fn record(&mut self, before: Document) {
-        if self.doc != before {
-            self.thumbs_dirty();
-            let after = self.doc.clone();
-            self.push_hist(Hist::Doc { before, after });
-            self.send_gc();
-        }
-    }
-
-    fn edit(&mut self, f: impl FnOnce(&mut Document)) {
-        let before = self.doc.clone();
-        f(&mut self.doc);
-        self.record(before);
-    }
-
-    fn fix_selection(&mut self) {
-        if self.selected.is_some_and(|id| self.doc.find(id).is_none()) {
-            self.selected = None;
-        }
-    }
-
-    /// Undo the most recent edit in any texture set, switching to its set first.
-    fn do_undo(&mut self) {
-        eprintln!("[undo] requested: hist_order={:?} undo={} active={}", self.hist_order, self.undo.len(), self.active);
-        let Some(&set) = self.hist_order.last() else { return };
-        if set != self.active {
-            self.switch_set(set);
-        }
-        self.hist_order.pop();
-        self.redo_order.push(set);
-        self.undo_here();
-    }
-
-    fn do_redo(&mut self) {
-        let Some(&set) = self.redo_order.last() else { return };
-        if set != self.active {
-            self.switch_set(set);
-        }
-        self.redo_order.pop();
-        self.hist_order.push(set);
-        self.redo_here();
-    }
-
-    fn can_undo(&self) -> bool {
-        !self.hist_order.is_empty()
-    }
-
-    fn can_redo(&self) -> bool {
-        !self.redo_order.is_empty()
-    }
-
-    fn undo_here(&mut self) {
-        match self.undo.pop() {
-            Some(Hist::Doc { before, after }) => {
-                self.doc = before.clone();
-                self.redo.push(Hist::Doc { before, after });
-                self.fix_selection();
-                self.send_gc();
-                self.modified = true;
-            }
-            Some(Hist::Stroke) => {
-                eprintln!("[undo] queued stroke undo");
-                self.pending.push(PaintOp::UndoStroke);
-                self.redo.push(Hist::Stroke);
-                self.modified = true;
-            }
-            None => {}
-        }
-    }
-
-    fn redo_here(&mut self) {
-        match self.redo.pop() {
-            Some(Hist::Doc { before, after }) => {
-                self.doc = after.clone();
-                self.undo.push(Hist::Doc { before, after });
-                self.fix_selection();
-                self.send_gc();
-                self.modified = true;
-            }
-            Some(Hist::Stroke) => {
-                self.pending.push(PaintOp::RedoStroke);
-                self.undo.push(Hist::Stroke);
-                self.modified = true;
-            }
-            None => {}
         }
     }
 
