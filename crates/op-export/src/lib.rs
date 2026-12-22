@@ -71,13 +71,13 @@ impl TextureSetData {
         }
         let mut base = Vec::with_capacity(n);
         let half = |b: &[u8]| half::f16::from_le_bytes([b[0], b[1]]).to_f32();
-        for t in base_rgba16f.chunks_exact(8) {
+        for t in base_rgba16f.as_chunks::<8>().0 {
             let a = half(&t[6..8]).clamp(0.0, 1.0);
             let c = |i: usize| (half(&t[i * 2..i * 2 + 2]) + FALLBACK_BASE[i] * (1.0 - a)).clamp(0.0, 1.0);
             base.push([c(0), c(1), c(2)]);
         }
         let resolve = |rg: &[u8], fallback: f32| -> Vec<f32> {
-            rg.chunks_exact(2)
+            rg.as_chunks::<2>().0.iter()
                 .map(|p| (p[0] as f32 / 255.0 + fallback * (1.0 - p[1] as f32 / 255.0)).clamp(0.0, 1.0))
                 .collect()
         };
@@ -104,7 +104,7 @@ impl TextureSetData {
         }
         let half = |b: &[u8]| half::f16::from_le_bytes([b[0], b[1]]).to_f32();
         let all: Vec<[f32; 3]> = rgba16f
-            .chunks_exact(8)
+            .as_chunks::<8>().0.iter()
             .map(|t| [0, 1, 2].map(|c| {
                 let v = half(&t[c * 2..c * 2 + 2]);
                 if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 }
@@ -122,7 +122,7 @@ impl TextureSetData {
         if rg8.len() != n * 2 {
             return Err(ExportError::Data(format!("opacity has {} bytes, expected {}", rg8.len(), n * 2)));
         }
-        let all: Vec<f32> = rg8.chunks_exact(2).map(|p| (p[0] as f32 / 255.0 + (1.0 - p[1] as f32 / 255.0)).clamp(0.0, 1.0)).collect();
+        let all: Vec<f32> = rg8.as_chunks::<2>().0.iter().map(|p| (p[0] as f32 / 255.0 + (1.0 - p[1] as f32 / 255.0)).clamp(0.0, 1.0)).collect();
         self.opacity = if all.iter().any(|v| *v < 0.999) { all } else { Vec::new() };
         Ok(())
     }
@@ -134,7 +134,7 @@ impl TextureSetData {
             return Err(ExportError::Data(format!("layer normal has {} bytes, expected {}", rgba8.len(), n * 4)));
         }
         self.layer_normal = rgba8
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .map(|p| {
                 let c = op_core::normal::unpack([p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0]);
                 [c[0], c[1], c[2], p[3] as f32 / 255.0]
@@ -151,7 +151,7 @@ impl TextureSetData {
             return Err(ExportError::Data(format!("height has {} bytes, expected {}", height_rg8.len(), n * 2)));
         }
         self.height = height_rg8
-            .chunks_exact(2)
+            .as_chunks::<2>().0.iter()
             .map(|p| (p[0] as f32 / 255.0 + 0.5 * (1.0 - p[1] as f32 / 255.0)).clamp(0.0, 1.0))
             .collect();
         Ok(())

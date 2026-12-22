@@ -369,10 +369,10 @@ fn decode_map_id(b: &[u8]) -> Result<MapId, SpexpError> {
                 return Ok(MapId::Str(String::new()));
             }
             let len = len as usize;
-            if len % 2 != 0 || payload.len() != 4 + len {
+            if !len.is_multiple_of(2) || payload.len() != 4 + len {
                 return malformed("map id string has the wrong length");
             }
-            let units: Vec<u16> = payload[4..].chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+            let units: Vec<u16> = payload[4..].as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
             String::from_utf16(&units).map(MapId::Str).or_else(|_| malformed("map id is not valid UTF-16"))
         }
         t => malformed(format!("unsupported map id type {t}")),

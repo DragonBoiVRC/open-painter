@@ -12,7 +12,7 @@ pub fn uv_coverage(mesh: &Mesh, size: u32) -> Vec<bool> {
     let s = size as usize;
     let mut mask = vec![false; s * s];
     let sf = size as f32;
-    for tri in mesh.indices.chunks_exact(3) {
+    for tri in mesh.indices.as_chunks::<3>().0 {
         let p: Vec<[f32; 2]> = tri
             .iter()
             .map(|&i| {

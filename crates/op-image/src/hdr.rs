@@ -89,7 +89,7 @@ impl HdrImage {
         let to_rgba = |im: &HdrImage| HdrMip {
             width: im.width,
             height: im.height,
-            rgba: im.rgb.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 1.0]).collect(),
+            rgba: im.rgb.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 1.0]).collect(),
         };
         let mut levels = vec![to_rgba(self)];
         let mut cur = self.clone();

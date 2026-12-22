@@ -50,7 +50,7 @@ impl Scene {
             textures.push(SetTexture::flat([0.5; 3], 0.0, 0.5));
         }
         let positions: Vec<Vec3> = mesh.vertices.iter().map(|v| Vec3::from(v.position)).collect();
-        let tris: Vec<[Vec3; 3]> = mesh.indices.chunks_exact(3).map(|t| [positions[t[0] as usize], positions[t[1] as usize], positions[t[2] as usize]]).collect();
+        let tris: Vec<[Vec3; 3]> = mesh.indices.as_chunks::<3>().0.iter().map(|t| [positions[t[0] as usize], positions[t[1] as usize], positions[t[2] as usize]]).collect();
         let mut tri_set = vec![0u32; tris.len()];
         for (s, r) in sets.iter().enumerate() {
             for t in (r.first_index / 3)..((r.first_index + r.index_count) / 3) {
@@ -209,7 +209,7 @@ pub fn render_pass(scene: &Scene, view: &View, pass: u32, accum: &mut [f32]) {
 pub fn to_rgba8(accum: &[f32], samples: u32) -> Vec<u8> {
     let k = 1.0 / samples.max(1) as f32;
     accum
-        .chunks_exact(3)
+        .as_chunks::<3>().0.iter()
         .flat_map(|c| {
             let map = |v: f32| {
                 let v = v * k;

@@ -465,7 +465,7 @@ impl App {
         }
         let (x, y) = (((uv[0] * size as f32) as u32).min(size - 1), ((uv[1] * size as f32) as u32).min(size - 1));
         // One texel per channel, not whole textures.
-        let read = |tex: &eframe::wgpu::Texture, bpp: u32| crate::gpu_io::read_texel(&self.render_state.device, &self.render_state.queue, tex, x as u32, y as u32, bpp);
+        let read = |tex: &eframe::wgpu::Texture, bpp: u32| crate::gpu_io::read_texel(&self.render_state.device, &self.render_state.queue, tex, x, y, bpp);
         let base = read(&paint.output.base, 8);
         let c = |k: usize| crate::gpu_io::f16_to_f32(u16::from_le_bytes([base[k * 2], base[k * 2 + 1]]));
         // Premultiplied over the fallback colour the viewport shows where nothing is painted.

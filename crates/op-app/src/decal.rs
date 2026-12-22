@@ -68,7 +68,7 @@ impl App {
         let t = (a - origin).dot(n) / dir.dot(n);
         let hit = origin + dir * t;
         let (lo, hi) = self.mesh.bounds();
-        let (lo, size) = (Vec3::from(lo), Vec3::from(hi) - Vec3::from(lo));
+        let (lo, size) = (lo, hi - lo);
         let to_units = |v: Vec3| (v - lo) / size.max_element().max(1e-6);
         let normal_units = n; // directions are not affected by the uniform scale
         let node = self.doc.find(layer).ok_or("That layer is gone.")?;

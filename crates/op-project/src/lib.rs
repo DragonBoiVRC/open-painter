@@ -490,7 +490,7 @@ fn load_tile(zip: &mut zip::ZipArchive<File>, at: Place, doc: &Document, size: u
         if bytes.len() != want {
             return invalid(format!("baked {} is truncated ({} of {want} bytes)", be.map.label(), bytes.len()));
         }
-        let data: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let data: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         baked.insert(be.map, BakedMap::new(be.size, be.channels, data).map_err(ProjectError::Invalid)?);
     }
     Ok(TileData { blobs: out_blobs, baked })

@@ -401,7 +401,7 @@ fn validate(low: &Mesh, high: Option<&Mesh>, settings: &BakeSettings) -> Result<
     if settings.maps.is_empty() {
         return bad("no maps selected".into());
     }
-    if low.indices.len() < 3 || low.indices.len() % 3 != 0 {
+    if low.indices.len() < 3 || !low.indices.len().is_multiple_of(3) {
         return bad("the mesh has no triangles".into());
     }
     if low.indices.iter().any(|&i| i as usize >= low.vertices.len()) {

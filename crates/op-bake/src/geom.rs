@@ -27,7 +27,7 @@ impl Geometry {
         let positions: Vec<Vec3> = mesh.vertices.iter().map(|v| Vec3::from(v.position)).collect();
         let normals: Vec<Vec3> = mesh.vertices.iter().map(|v| Vec3::from(v.normal)).collect();
         let uvs: Vec<Vec2> = mesh.vertices.iter().map(|v| Vec2::from(v.uv)).collect();
-        let tris: Vec<[u32; 3]> = mesh.indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect();
+        let tris: Vec<[u32; 3]> = mesh.indices.as_chunks::<3>().0.iter().map(|t| [t[0], t[1], t[2]]).collect();
         let (min, max) = mesh.bounds();
         let diag = (max - min).length().max(1e-9);
         let weld = weld_ids(&positions, diag * 1e-6);

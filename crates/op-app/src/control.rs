@@ -311,7 +311,7 @@ impl App {
                 let path = PathBuf::from(str_param(p, "path")?);
                 let shot = self.render_state.renderer.read().callback_resources.get::<ViewportGpu>().and_then(|g| g.screenshot(&self.render_state.device, &self.render_state.queue));
                 let (w, h, mut rgba) = shot.ok_or("the 3D view has not been drawn yet")?;
-                rgba.chunks_exact_mut(4).for_each(|px| px[3] = 255);
+                rgba.as_chunks_mut::<4>().0.iter_mut().for_each(|px| px[3] = 255);
                 let png = op_image::encode_png(w, h, &rgba).map_err(|e| e.to_string())?;
                 std::fs::write(&path, png).map_err(|e| e.to_string())?;
                 Ok(json!(path))

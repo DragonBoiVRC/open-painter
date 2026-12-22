@@ -198,7 +198,7 @@ impl UvGpu {
             return;
         }
         let mut edges = Vec::with_capacity(tris.len() * 2);
-        for t in tris.chunks_exact(3) {
+        for t in tris.as_chunks::<3>().0 {
             edges.extend_from_slice(&[t[0], t[1], t[1], t[2], t[2], t[0]]);
         }
         let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {

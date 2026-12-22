@@ -773,7 +773,7 @@ impl ViewportGpu {
                         let tris = &self.cpu_indices[(first as usize).min(end)..end];
                         let mut seen = std::collections::HashSet::new();
                         let mut edges: Vec<u32> = Vec::new();
-                        for t in tris.chunks_exact(3) {
+                        for t in tris.as_chunks::<3>().0 {
                             for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
                                 if seen.insert((a.min(b), a.max(b))) {
                                     edges.extend([a, b]);
@@ -1276,7 +1276,7 @@ impl ViewportGpu {
             queue.submit([enc.finish()]);
             let mut px = crate::gpu_io::read_texture_rect(device, queue, &tex, w, h, 4);
             if self.target_format == wgpu::TextureFormat::Bgra8Unorm {
-                for p in px.chunks_exact_mut(4) {
+                for p in px.as_chunks_mut::<4>().0 {
                     p.swap(0, 2);
                 }
             }

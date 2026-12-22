@@ -407,7 +407,7 @@ impl App {
                 }
             }
         }
-        self.assets.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        self.assets.sort_by_key(|a| a.name.to_lowercase());
     }
 
     /// Remove an image from the library (and from disk). Layers that use it fall back to their constants.
@@ -632,7 +632,7 @@ fn read_hdri(path: &Path, save: bool) -> Result<(String, op_image::hdr::HdrImage
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let img = op_image::hdr::decode_hdr(&bytes).map_err(|e| e.to_string())?;
-    let name = hdri_file_name(&path.file_name().and_then(|n| n.to_str()).unwrap_or("environment.hdr").to_string());
+    let name = hdri_file_name(path.file_name().and_then(|n| n.to_str()).unwrap_or("environment.hdr"));
     if save {
         let dir = files::environments_dir();
         if std::fs::create_dir_all(&dir).is_ok() {

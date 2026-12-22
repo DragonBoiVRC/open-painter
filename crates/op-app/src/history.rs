@@ -137,7 +137,7 @@ impl TileDiff {
 
     /// Whether a layer of this size can be kept as tiles.
     pub fn supports(size: u32) -> bool {
-        size >= 2 * TILE && size % TILE == 0
+        size >= 2 * TILE && size.is_multiple_of(TILE)
     }
 
     /// Record a comparison of `before` (the snapshot) with `now` (the live layer).

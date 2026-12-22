@@ -216,11 +216,10 @@ impl App {
                                     changed = true;
                                 }
                             }
-                            if gen.kind == op_core::GeneratorKind::ColorSelect {
-                                if ui.button("Pick the piece from the model").on_hover_text("Then click the model: its ID colour is used").clicked() {
+                            if gen.kind == op_core::GeneratorKind::ColorSelect
+                                && ui.button("Pick the piece from the model").on_hover_text("Then click the model: its ID colour is used").clicked() {
                                     pick_id = true;
                                 }
-                            }
                             changed |= ui.checkbox(&mut gen.invert, "Invert").changed();
                             let missing: Vec<&str> = op_proc::required_maps(&gen.kind)
                                 .into_iter()

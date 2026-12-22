@@ -592,7 +592,7 @@ fn layer_row(
         return None;
     }
     let frac = ((pos.y - rect.top()) / rect.height()).clamp(0.0, 1.0);
-    let target = layer_dnd::drop_target(&doc, dragged, row, frac);
+    let target = layer_dnd::drop_target(doc, dragged, row, frac);
     let overlay = ui.painter();
     match target {
         Some(t) => {

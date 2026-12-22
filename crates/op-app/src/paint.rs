@@ -1854,7 +1854,7 @@ impl PaintGpu {
                     // texels, which the rasteriser would otherwise leave out.
                     let pad = 1.5 / self.size as f32;
                     let mut verts: Vec<[f32; 2]> = Vec::with_capacity(count);
-                    for tri in uvs[..count].chunks_exact(3) {
+                    for tri in uvs[..count].as_chunks::<3>().0 {
                         let c = [(tri[0][0] + tri[1][0] + tri[2][0]) / 3.0, (tri[0][1] + tri[1][1] + tri[2][1]) / 3.0];
                         for p in tri {
                             let d = [p[0] - c[0], p[1] - c[1]];
@@ -1914,7 +1914,7 @@ impl PaintGpu {
                     }
                     let pad = 0.5 / self.size as f32;
                     let mut verts: Vec<[f32; 2]> = Vec::with_capacity(count);
-                    for tri in uvs[..count].chunks_exact(3) {
+                    for tri in uvs[..count].as_chunks::<3>().0 {
                         let c = [(tri[0][0] + tri[1][0] + tri[2][0]) / 3.0, (tri[0][1] + tri[1][1] + tri[2][1]) / 3.0];
                         for p in tri {
                             let d = [p[0] - c[0], p[1] - c[1]];
