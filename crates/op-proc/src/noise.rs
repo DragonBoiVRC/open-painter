@@ -208,6 +208,6 @@ mod tests {
             }
         }
         let expected = 64 * 64 / 16;
-        assert!(buckets.iter().all(|&b| (b as i32 - expected as i32).abs() < expected as i32 / 3), "{buckets:?}");
+        assert!(buckets.iter().all(|&b| (b as i32 - expected).abs() < expected / 3), "{buckets:?}");
     }
 }

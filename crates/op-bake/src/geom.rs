@@ -197,6 +197,9 @@ impl Geometry {
 }
 
 #[cfg(test)]
+pub(crate) use tests::quad as test_quad;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use op_mesh::Vertex;
@@ -317,6 +320,3 @@ mod tests {
         assert_ne!(g.piece[0], g.piece[2], "the second quad is another piece");
     }
 }
-
-#[cfg(test)]
-pub(crate) use tests::quad as test_quad;

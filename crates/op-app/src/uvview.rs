@@ -388,7 +388,7 @@ mod tests {
     #[test]
     fn extents_are_summarised_by_tile() {
         assert_eq!(extent_summary([0.1, 0.1, 1.0, 1.0]), ("UVs fit tile 1001".to_string(), true));
-        assert_eq!(extent_summary([0.0, 0.0, 0.5, 0.5]).1, true);
+        assert!(extent_summary([0.0, 0.0, 0.5, 0.5]).1);
         assert_eq!(extent_summary([0.0, 0.0, 2.0, 1.0]), ("UVs span tiles 1001 to 1002".to_string(), false));
         assert_eq!(extent_summary([1.1, 0.1, 1.9, 0.9]), ("UVs are in tile 1002, outside 1001".to_string(), false));
         assert_eq!(extent_summary([0.0, 0.0, 1.5, 2.5]).0, "UVs span tiles 1001 to 1022");
