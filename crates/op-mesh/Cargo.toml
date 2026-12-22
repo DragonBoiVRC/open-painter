@@ -12,3 +12,6 @@ glam = "0.34.1"
 gltf = "1.4.1"
 serde = "1.0.229"
 thiserror = "2.0.21"
+
+[lints]
+workspace = true

@@ -36,3 +36,6 @@ eframe = { version = "0.37.0", default-features = false, features = ["wayland", 
 [dev-dependencies]
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 tempfile = "3.27.0"
+
+[lints]
+workspace = true

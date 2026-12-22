@@ -72,7 +72,7 @@ impl Props<'_> {
         props
             .get_property(name)
             .and_then(|p| p.load_value(F64Arr3Loader::new()).ok())
-            .map_or(default, |v| DVec3::from_array(v))
+            .map_or(default, DVec3::from_array)
     }
 
     fn int(&self, name: &str, default: i32) -> i32 {
@@ -119,7 +119,7 @@ fn world_transform(model: &TypedModelHandle<'_>) -> DMat4 {
         if chain.len() >= MAX_PARENT_DEPTH {
             break;
         }
-        chain.push(local_transform(***&parent));
+        chain.push(local_transform(**parent));
         cur = parent.parent_model();
     }
     chain.iter().rev().fold(DMat4::IDENTITY, |acc, m| acc * *m)
@@ -197,8 +197,8 @@ fn load_document(doc: &Document) -> Result<Mesh, MeshError> {
     for obj in objects {
         let TypedObjectHandle::Model(TypedModelHandle::Mesh(model)) = obj.get_typed() else { continue };
         let Ok(geometry) = model.geometry() else { continue };
-        let typed = TypedModelHandle::Mesh(model.clone());
-        let world = fix * world_transform(&typed) * geometric_transform(***&typed);
+        let typed = TypedModelHandle::Mesh(model);
+        let world = fix * world_transform(&typed) * geometric_transform(**typed);
         add_geometry(&mut b, &model, &geometry, world)?;
     }
     finish(b)

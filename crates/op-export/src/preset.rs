@@ -136,7 +136,7 @@ impl MapSpec {
         if f.is_empty() || f.contains(['/', '\\', ':', '\0']) || f.contains("..") || f.starts_with('.') {
             return bad("file name must be a plain name (no path separators or '..')".into());
         }
-        crate::template::check_template(f).or_else(&bad)?;
+        crate::template::check_template(f).or_else(bad)?;
         for c in &self.channels {
             if let ChannelSrc::Constant(v) = c {
                 if !v.is_finite() {

@@ -14,10 +14,10 @@ fn err(why: impl ToString) -> MeshError {
 }
 
 pub fn load(path: &Path) -> Result<Mesh, MeshError> {
-    if std::fs::metadata(path).map_err(|e| err(e))?.len() > MAX_FILE_BYTES {
+    if std::fs::metadata(path).map_err(err)?.len() > MAX_FILE_BYTES {
         return Err(err("file is too large"));
     }
-    let text = std::fs::read_to_string(path).map_err(|e| err(e))?;
+    let text = std::fs::read_to_string(path).map_err(err)?;
     parse(&text)
 }
 

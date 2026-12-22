@@ -7,5 +7,13 @@ version = "0.0.1"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 
+# Style lints that would need large rewrites for no behaviour change (indexed pixel loops, 3-wide chunks).
+[workspace.lints.clippy]
+chunks_exact_to_as_chunks = "allow"
+needless_range_loop = "allow"
+large_enum_variant = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
+
 [patch.crates-io]
 winit = { path = "vendor/winit" }

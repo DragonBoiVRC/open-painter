@@ -395,7 +395,7 @@ impl Mesh {
         }
         let vertices: Vec<Vertex> = bytemuck::pod_collect_to_vec(&bytes[16..16 + vbytes]);
         let indices: Vec<u32> = bytemuck::pod_collect_to_vec(&bytes[16 + vbytes..body_end]);
-        if ni % 3 != 0 || indices.iter().any(|&i| i as usize >= nv) {
+        if !ni.is_multiple_of(3) || indices.iter().any(|&i| i as usize >= nv) {
             return Err(bad("invalid indices"));
         }
         let mut sets = Vec::new();
@@ -561,7 +561,7 @@ fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
             (None, _) => return std::cmp::Ordering::Less,
             (_, None) => return std::cmp::Ordering::Greater,
             (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
-                let mut num = |it: &mut std::iter::Peekable<std::str::Chars>| {
+                let num = |it: &mut std::iter::Peekable<std::str::Chars>| {
                     let mut digits = String::new();
                     while let Some(c) = it.next_if(|c| c.is_ascii_digit()) {
                         digits.push(c);

@@ -8,3 +8,6 @@ license.workspace = true
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "tga", "bmp", "tiff", "webp", "exr", "hdr"] }
 op-core = { version = "0.0.1", path = "../op-core" }
 thiserror = "2.0.21"
+
+[lints]
+workspace = true

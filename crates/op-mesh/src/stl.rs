@@ -63,7 +63,7 @@ pub fn parse(bytes: &[u8]) -> Result<Mesh, MeshError> {
             pts.push([v[0], v[1], v[2]]);
         }
     }
-    if pts.len() % 3 != 0 {
+    if !pts.len().is_multiple_of(3) {
         return Err(err("the vertices do not make whole triangles"));
     }
     mesh_from(pts.chunks(3).map(|c| [c[0], c[1], c[2]]).collect())

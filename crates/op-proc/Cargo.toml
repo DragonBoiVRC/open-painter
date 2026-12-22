@@ -15,3 +15,6 @@ thiserror = "2.0.21"
 glam = "0.34.1"
 op-bake = { path = "../op-bake" }
 op-mesh = { path = "../op-mesh" }
+
+[lints]
+workspace = true
