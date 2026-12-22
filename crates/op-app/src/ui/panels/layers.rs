@@ -286,6 +286,10 @@ impl App {
             LayerAct::Select(id) => {
                 self.selected = Some(id);
                 self.marked.clear();
+                // Don't carry a Mask choice onto a layer that has none.
+                if self.target == crate::Target::Mask && self.doc.find(id).is_some_and(|n| n.mask.is_none()) {
+                    self.target = crate::Target::Content;
+                }
             }
             LayerAct::SelectTarget(id, target) => {
                 self.selected = Some(id);
