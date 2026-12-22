@@ -1873,14 +1873,9 @@ impl App {
 
     // ---- painting ------------------------------------------------------------------
 
-    /// The "Paint on" setting as the brush sees it: groups and fill layers hold no paint, so with a
-    /// mask on them "layer content" means the mask.
+    /// The "Paint on" setting as the brush sees it (see [`effective_target_for`]).
     pub(crate) fn effective_target(&self) -> Target {
-        let node = self.selected.and_then(|id| self.doc.find(id));
-        match node {
-            Some(n) if self.target == Target::Content && !matches!(n.kind, NodeKind::Paint) && n.mask.is_some() => Target::Mask,
-            _ => self.target,
-        }
+        effective_target_for(self.target, self.selected.and_then(|id| self.doc.find(id)))
     }
 
     /// The layer and channel set the brush would write to right now.
@@ -3004,6 +2999,37 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native("open-painter", options, Box::new(|cc| Ok(Box::new(App::new(cc, initial, control_port)))))
+}
+
+/// Groups and fill layers hold no paint, so with a mask on them "layer content" means the mask.
+pub(crate) fn effective_target_for(target: Target, node: Option<&op_core::Node>) -> Target {
+    match node {
+        Some(n) if target == Target::Content && !matches!(n.kind, NodeKind::Paint) && n.mask.is_some() => Target::Mask,
+        _ => target,
+    }
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::{effective_target_for, Target};
+    use op_core::{Document, Mask, NodeKind};
+
+    #[test]
+    fn content_means_the_mask_only_on_masked_layers_without_paint() {
+        let mut d = Document::default();
+        let group = d.add(None, None, "g", NodeKind::Group { children: vec![] });
+        let paint = d.add(None, None, "p", NodeKind::Paint);
+        for id in [group, paint] {
+            d.find_mut(id).unwrap().mask = None;
+        }
+        assert_eq!(effective_target_for(Target::Content, d.find(group)), Target::Content, "no mask: unchanged");
+        d.find_mut(group).unwrap().mask = Some(Mask::new(false));
+        d.find_mut(paint).unwrap().mask = Some(Mask::new(false));
+        assert_eq!(effective_target_for(Target::Content, d.find(group)), Target::Mask);
+        assert_eq!(effective_target_for(Target::Content, d.find(paint)), Target::Content, "paint layers keep their content");
+        assert_eq!(effective_target_for(Target::Mask, d.find(paint)), Target::Mask);
+        assert_eq!(effective_target_for(Target::Content, None), Target::Content);
+    }
 }
 
 #[cfg(test)]

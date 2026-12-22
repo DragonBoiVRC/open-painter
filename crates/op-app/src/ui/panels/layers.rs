@@ -509,12 +509,12 @@ fn layer_row(
     // Thumbnails.
     let thumb = egui::Rect::from_min_size(egui::pos2(x, rect.center().y - THUMB / 2.0), egui::vec2(THUMB, THUMB));
     paint_thumb(&p, thumb, node, dim, thumbs.get(&(node.id, false)), tex_thumbs);
-    thumb_clicked(ui, thumb, resp.id.with("content"), "Paint on this layer's content", node.id, crate::Target::Content, acts);
+    thumb_clicked(ui, thumb, resp.id.with("content"), "Paint on this layer's content", node, crate::Target::Content, acts);
     x += THUMB + 4.0;
     if let Some(mask) = &node.mask {
         let m = egui::Rect::from_min_size(egui::pos2(x, rect.center().y - THUMB / 2.0), egui::vec2(THUMB, THUMB));
         paint_mask_thumb(&p, m, mask, dim, thumbs.get(&(node.id, true)));
-        thumb_clicked(ui, m, resp.id.with("mask"), "Paint on this layer's mask", node.id, crate::Target::Mask, acts);
+        thumb_clicked(ui, m, resp.id.with("mask"), "Paint on this layer's mask", node, crate::Target::Mask, acts);
         x += THUMB + 4.0;
     }
     x += 4.0;
@@ -837,13 +837,15 @@ fn paint_mask_thumb(p: &egui::Painter, rect: egui::Rect, mask: &Mask, dim: bool,
     );
 }
 
-/// A thumbnail click picks what the brush paints; Ctrl/Shift keep their row meaning (mark, range).
-fn thumb_clicked(ui: &mut egui::Ui, rect: egui::Rect, id: egui::Id, tip: &str, node: NodeId, target: crate::Target, acts: &mut Vec<LayerAct>) {
+/// A thumbnail click picks what the brush paints; Ctrl/Shift keep their row meaning (mark, range)
+/// and a right-click still opens the row's menu, since the thumbnail sits on top of the row.
+fn thumb_clicked(ui: &mut egui::Ui, rect: egui::Rect, id: egui::Id, tip: &str, node: &Node, target: crate::Target, acts: &mut Vec<LayerAct>) {
     let r = ui.interact(rect, id, egui::Sense::click()).on_hover_text(tip);
+    r.context_menu(|ui| layer_menu(ui, node, acts));
     if r.double_clicked() {
-        acts.push(LayerAct::BeginRename(node));
+        acts.push(LayerAct::BeginRename(node.id));
     } else if r.clicked() {
         let m = ui.input(|i| i.modifiers);
-        acts.push(if m.command { LayerAct::Toggle(node) } else if m.shift { LayerAct::Range(node) } else { LayerAct::SelectTarget(node, target) });
+        acts.push(if m.command { LayerAct::Toggle(node.id) } else if m.shift { LayerAct::Range(node.id) } else { LayerAct::SelectTarget(node.id, target) });
     }
 }

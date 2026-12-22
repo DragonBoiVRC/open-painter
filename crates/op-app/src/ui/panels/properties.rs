@@ -292,7 +292,13 @@ impl App {
         ui.label("Paint on:");
         ui.horizontal(|ui| {
             let mut t = self.effective_target();
-            if ui.radio_value(&mut t, Target::Content, "Layer content").changed() | ui.radio_value(&mut t, Target::Mask, "Mask").changed() {
+            // A masked group or fill layer has no paint: only its mask can be painted.
+            let no_paint = self.target == Target::Content && t == Target::Mask;
+            let content = ui.add_enabled(!no_paint, egui::RadioButton::new(t == Target::Content, "Layer content")).on_disabled_hover_text("Groups and fill layers hold no paint: paint their mask");
+            if content.clicked() {
+                t = Target::Content;
+            }
+            if ui.radio_value(&mut t, Target::Mask, "Mask").changed() | content.clicked() {
                 self.target = t;
             }
         });
